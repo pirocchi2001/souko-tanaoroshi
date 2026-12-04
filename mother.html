@@ -5,70 +5,111 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>棚卸し 母艦</title>
 <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+<script src="./lib/qrcode.js"></script>
 <style>
-  :root { --line:#d5d9e0; --bg:#f5f7fa; --blue:#1a56c4; --red:#c62828; --green:#2e7d32; }
-  * { box-sizing: border-box; }
-  body { margin:0; font-family:"Meiryo","Hiragino Sans",sans-serif; font-size:14px; color:#222; height:100vh; display:flex; flex-direction:column; }
-  header { display:flex; align-items:center; gap:12px; padding:8px 14px; background:#1f2a44; color:#fff; }
-  header h1 { font-size:17px; margin:0 12px 0 0; }
-  header .sp { flex:1; }
-  header input[type=date] { font-size:14px; padding:3px 6px; }
-  .conn { font-size:12px; padding:2px 8px; border-radius:10px; background:#555; }
-  .conn.on { background:var(--green); } .conn.off { background:var(--red); }
-  button { font:inherit; padding:6px 12px; border-radius:6px; border:1px solid #9aa4b5; background:#fff; cursor:pointer; }
-  button.primary { background:var(--blue); border-color:var(--blue); color:#fff; font-weight:bold; }
-  button.danger { color:var(--red); border-color:#e0a0a0; }
-  button:disabled { opacity:.4; cursor:default; }
-  main { flex:1; display:flex; min-height:0; }
-  #left { width:52%; min-width:520px; display:flex; flex-direction:column; border-right:1px solid var(--line); }
-  #right { flex:1; display:flex; flex-direction:column; min-width:0; background:var(--bg); }
-  .filters { display:flex; flex-wrap:wrap; gap:8px; padding:10px; border-bottom:1px solid var(--line); background:var(--bg); align-items:center; }
-  .filters input[type=search] { flex:1; min-width:180px; padding:6px 8px; font-size:14px; }
-  .filters select { padding:5px; font-size:14px; }
-  .listwrap { flex:1; overflow:auto; }
-  table { border-collapse:collapse; width:100%; }
-  th, td { padding:6px 8px; border-bottom:1px solid #eceff3; text-align:left; white-space:nowrap; }
-  th { position:sticky; top:0; background:#fff; border-bottom:2px solid var(--line); font-size:12px; color:#555; }
-  td.num { text-align:right; }
-  tbody tr { cursor:pointer; }
-  tbody tr:hover { background:#f0f5ff; }
-  tbody tr.sel { background:#dbe7ff; }
-  .st { font-size:12px; padding:2px 8px; border-radius:10px; font-weight:bold; }
-  .st.unprinted { background:#fff3e0; color:#e65100; border:1px solid #ffb74d; }
-  .st.printed { background:#e8f5e9; color:var(--green); border:1px solid #a5d6a7; }
-  .badge { font-size:11px; padding:1px 6px; border-radius:4px; margin-left:4px; }
-  .badge.exp { background:var(--red); color:#fff; }
-  .badge.dup { background:#ffeb3b; color:#333; border:1px solid #c8b400; }
-  .foot { display:flex; gap:10px; align-items:center; padding:8px 10px; border-top:1px solid var(--line); font-size:13px; }
-  .foot .sp { flex:1; }
-  .toolbar { display:flex; gap:8px; align-items:center; padding:10px; border-bottom:1px solid var(--line); background:#fff; flex-wrap:wrap; }
-  .toolbar .info { flex:1; min-width:200px; font-size:13px; }
-  .toolbar .info b { font-size:15px; }
-  #pdfFrame { flex:1; border:0; width:100%; background:#888; }
-  .empty { margin:auto; color:#777; text-align:center; line-height:2; }
-  .note { font-size:12px; color:#7a4b00; background:#fff8e1; border-bottom:1px solid #ffe082; padding:6px 10px; }
-  #login { margin:auto; width:340px; padding:24px; border:1px solid var(--line); border-radius:10px; }
-  #login input { width:100%; padding:8px; margin:6px 0 12px; font-size:15px; }
-  #login .err { color:var(--red); font-size:13px; min-height:1.4em; }
-  dialog { border:1px solid var(--line); border-radius:10px; padding:20px 24px; min-width:340px; }
-  dialog h3 { margin:0 0 10px; }
-  dialog .btns { display:flex; gap:8px; justify-content:flex-end; margin-top:18px; }
-  #toast { position:fixed; right:16px; bottom:16px; background:#333; color:#fff; padding:10px 16px; border-radius:8px; opacity:0; transition:opacity .3s; pointer-events:none; }
-  #toast.show { opacity:.95; }
+  /* 作業ツール（sagyo-tool）と同じ配色・部品 */
+  :root{--red:#dc4852;--yellow:#f4c13a;--teal:#36afbc;--green:#51ac41;--blue:#409edc;--ink:#1f2d3d;--sub:#6b7785;--line:#dde3ea;--bg:#ebf0f6}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Hiragino Sans","Yu Gothic","Meiryo",sans-serif;background:var(--bg);color:var(--ink);font-size:14px;height:100vh;display:flex;flex-direction:column}
+  header{background:white;position:relative;flex-shrink:0}
+  header::after{content:"";position:absolute;left:0;right:0;bottom:0;height:5px;
+    background:linear-gradient(90deg,var(--red) 0 20%,var(--yellow) 20% 40%,var(--teal) 40% 60%,var(--green) 60% 80%,var(--blue) 80% 100%)}
+  .head-inner{padding:14px 24px 19px;display:flex;justify-content:space-between;align-items:center;gap:20px}
+  .brand{display:flex;align-items:center;gap:20px;min-width:0}
+  .logo{height:44px;width:auto;display:block}
+  .divider{width:1px;height:44px;background:var(--line)}
+  header h1{margin:0;font-size:22px;font-weight:600;letter-spacing:.02em;white-space:nowrap}
+  header p{margin:3px 0 0;font-size:13px;color:var(--sub)}
+  .head-right{display:flex;align-items:center;gap:18px}
+  .tools{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+  .tools .row1,.tools .row2{display:flex;align-items:center;gap:8px}
+  .tools input[type=date]{padding:6px 8px;border:1px solid #c5ced8;border-radius:7px;font:inherit}
+  .conn{font-size:12px;padding:3px 10px;border-radius:999px;background:#e4e9ef;color:var(--sub);white-space:nowrap}
+  .conn.on{background:#e7f5e4;color:#2f7a22}.conn.off{background:#fde8ea;color:var(--red)}
+  #who{font-size:12px;color:var(--sub)}
+  .qr{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-left:6px solid var(--teal);border-radius:12px;padding:6px 10px 6px 8px;background:white;cursor:pointer;text-align:left;font:inherit;color:var(--ink)}
+  .qr:hover{background:#f9fbfd;border-color:#c9d2dc;border-left-color:var(--teal)}
+  .qr img{width:76px;height:76px;display:block;image-rendering:pixelated}
+  .qr b{display:block;font-size:14px}.qr span{font-size:11.5px;color:var(--sub);line-height:1.5}
+  button{font:inherit;padding:8px 14px;border:0;border-radius:7px;background:#e4e9ef;color:var(--ink);font-weight:600;cursor:pointer}
+  button:hover{filter:brightness(.97)}
+  button.primary{background:var(--ink);color:white}
+  button.danger{background:white;color:var(--red);border:1px solid #f0c4c8}
+  button:disabled{opacity:.4;cursor:default;filter:none}
+  button:focus-visible,.qr:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+  main{flex:1;display:flex;gap:18px;padding:18px 24px 20px;min-height:0}
+  .card{background:white;border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+  #left{width:52%;min-width:520px;border-left:6px solid var(--teal)}
+  #right{flex:1;min-width:0;border-left:6px solid var(--blue)}
+  .cardhead{display:flex;align-items:center;gap:10px;padding:12px 16px 0;font-size:16px;font-weight:600}
+  .cardhead small{font-size:12px;font-weight:normal;color:var(--sub)}
+  .filters{display:flex;flex-wrap:wrap;gap:8px;padding:10px 16px 12px;border-bottom:1px solid var(--line);align-items:center}
+  .filters input[type=search]{flex:1;min-width:180px}
+  input[type=search],input[type=email],input[type=password],select{padding:8px 10px;border:1px solid #c5ced8;border-radius:7px;font:inherit;background:white}
+  input:focus,select:focus{outline:2px solid var(--blue);border-color:var(--blue)}
+  .listwrap{flex:1;overflow:auto}
+  table{border-collapse:collapse;width:100%}
+  th,td{padding:9px 10px;border-bottom:1px solid #eef2f6;text-align:left;white-space:nowrap}
+  th{position:sticky;top:0;background:#f7f9fb;font-size:12px;color:var(--sub);font-weight:600;border-bottom:1px solid var(--line);z-index:1}
+  td.num{text-align:right;font-weight:600}
+  tbody tr{cursor:pointer}
+  tbody tr:hover{background:#f6f9fc}
+  tbody tr.sel{background:#e6f2fb;box-shadow:4px 0 0 var(--blue) inset}
+  .st{font-size:12px;padding:2px 9px;border-radius:999px;font-weight:700}
+  .st.unprinted{background:#fdf3d6;color:#8a6400}
+  .st.printed{background:#e7f5e4;color:#2f7a22}
+  .badge{font-size:11px;padding:2px 7px;border-radius:5px;margin-left:4px;font-weight:700}
+  .badge.exp{background:var(--red);color:white}
+  .badge.dup{background:var(--yellow);color:var(--ink)}
+  .foot{display:flex;gap:10px;align-items:center;padding:10px 16px;border-top:1px solid var(--line);font-size:13px;color:var(--sub)}
+  .foot .sp{flex:1}
+  .note{background:#f4f7fa;margin:12px 16px 0;padding:9px 12px;border-radius:8px;font-size:12.5px;line-height:1.6;color:#444}
+  .toolbar{display:flex;gap:8px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  .toolbar .info{flex:1;min-width:200px;font-size:13px;color:var(--sub)}
+  .toolbar .info b{font-size:15px;color:var(--ink)}
+  #pdfFrame{flex:1;border:0;width:100%;background:#525659}
+  #loginView{flex:1;align-items:center;justify-content:center}
+  #login{width:360px;background:white;border:1px solid var(--line);border-left:6px solid var(--blue);border-radius:12px;padding:24px}
+  #login label{display:block;font-size:13px;color:var(--sub);margin-top:10px}
+  #login input{width:100%;margin-top:4px}
+  #login .err{color:var(--red);font-size:13px;min-height:1.4em;margin:8px 0}
+  dialog{border:0;border-radius:14px;padding:26px;min-width:360px;box-shadow:0 10px 35px rgba(0,0,0,.2);color:var(--ink)}
+  dialog::backdrop{background:rgba(31,45,61,.45)}
+  dialog h3{margin:0 0 10px;font-size:19px}
+  dialog .btns{display:flex;gap:8px;justify-content:flex-end;margin-top:20px}
+  #dlgQr{text-align:center;width:min(520px,92vw)}
+  #dlgQr img{width:280px;height:280px;image-rendering:pixelated;margin:6px auto 10px;display:block}
+  #qrUrl{font-family:ui-monospace,Menlo,monospace;font-size:12.5px;background:#f4f7fa;border-radius:7px;padding:8px;word-break:break-all;margin:8px 0}
+  #dlgQr ol{text-align:left;font-size:13.5px;line-height:1.8;margin:10px 0 0;padding-left:22px}
+  #toast{position:fixed;left:50%;bottom:30px;transform:translateX(-50%);background:var(--ink);color:white;padding:12px 20px;border-radius:8px;font-size:15px;opacity:0;transition:opacity .3s;pointer-events:none;max-width:90%}
+  #toast.show{opacity:.96}
 </style>
 </head>
 <body>
 <header>
-  <h1>棚卸し 母艦</h1>
-  <label>受信日 <input type="date" id="day"></label>
-  <span class="sp"></span>
-  <span id="conn" class="conn">接続確認中</span>
-  <span id="who" style="font-size:12px"></span>
-  <button id="keyBtn" style="display:none">暗号キー</button>
-  <button id="logoutBtn" style="display:none">ログアウト</button>
+  <div class="head-inner">
+    <div class="brand">
+      <img class="logo" alt="TOYLO PARK" src="./lib/logo.webp">
+      <div class="divider"></div>
+      <div>
+        <h1>棚卸し 母艦</h1>
+        <p>端末から届いた棚データの確認・印刷</p>
+      </div>
+    </div>
+    <div class="head-right">
+      <div class="tools">
+        <div class="row1"><label style="font-size:13px;color:var(--sub)">受信日 <input type="date" id="day"></label><span id="conn" class="conn">接続確認中</span></div>
+        <div class="row2"><span id="who"></span><button id="keyBtn" style="display:none">暗号キー</button><button id="logoutBtn" style="display:none">ログアウト</button></div>
+      </div>
+      <button class="qr" id="qrBtn" title="端末用のQRコードを大きく表示">
+        <img id="qrImg" alt="端末用QRコード">
+        <div><b>端末で開く</b><span>スマホのカメラで<br>読み取り</span></div>
+      </button>
+    </div>
+  </div>
 </header>
 
-<div id="loginView" style="flex:1;display:none">
+<div id="loginView" style="display:none">
   <form id="login">
     <h3 style="margin-top:0">母艦ログイン</h3>
     <label>メールアドレス<input type="email" id="email" autocomplete="username" required></label>
@@ -79,7 +120,8 @@
 </div>
 
 <main id="appView" style="display:none">
-  <section id="left">
+  <section id="left" class="card">
+    <div class="cardhead">受信一覧 <small id="dayLabel"></small></div>
     <div class="filters">
       <input type="search" id="q" placeholder="担当者番号・ゴンドラ・DPT・棚で絞り込み">
       <select id="fStatus">
@@ -107,7 +149,8 @@
     </div>
   </section>
 
-  <section id="right">
+  <section id="right" class="card">
+    <div class="cardhead">プレビューと印刷</div>
     <div class="note">印刷時の倍率は100%（「実際のサイズ」）に。「ページに合わせる」はバーコードが縮みます。初回は紙のヘッダー枠の横幅が190mmになっているか定規で確認してください。</div>
     <div class="toolbar">
       <div class="info" id="selInfo">左の一覧から選択してください</div>
@@ -144,6 +187,18 @@
   <input type="password" id="keyPass" placeholder="合言葉（8文字以上）" style="width:100%;padding:8px;font-size:15px" autocomplete="off">
   <div id="keyErr" style="color:var(--red);font-size:13px;min-height:1.4em;margin-top:6px"></div>
   <div class="btns"><button id="keyCancel">閉じる</button><button class="primary" id="keySave">設定</button></div>
+</dialog>
+<dialog id="dlgQr">
+  <h3>端末（スマホ）で開く</h3>
+  <img id="qrBig" alt="端末用QRコード">
+  <div id="qrUrl"></div>
+  <ol>
+    <li>スマホのカメラでQRコードを読み取って開く</li>
+    <li><b>iPhone</b>：Safariの共有ボタン →「ホーム画面に追加」→ 追加したアイコンから起動</li>
+    <li><b>Android</b>：Chromeのメニュー →「アプリをインストール」</li>
+    <li>初回だけWi-Fi圏内で、設定から「端末ログイン」「暗号キー」「期限切れリスト」を入れる</li>
+  </ol>
+  <div class="btns"><button id="qrCopy">URLをコピー</button><button class="primary" id="qrClose">閉じる</button></div>
 </dialog>
 <div id="toast"></div>
 
@@ -316,6 +371,7 @@ function render() {
   }).join('') || '<tr><td colspan="8" style="color:#888;padding:20px">該当するデータはありません</td></tr>';
   const un = rows.filter((r) => r.status !== 'printed').length;
   $('counts').textContent = `表示 ${list.length}件／この日の受信 ${rows.length}件（未印刷 ${un}件）`;
+  { const [, mm, dd] = $('day').value.split('-'); $('dayLabel').textContent = `${+mm}/${+dd} 受信 ${rows.length}件・未印刷 ${un}件`; }
   document.title = un ? `(${un}) 棚卸し 母艦` : '棚卸し 母艦';
   updateToolbar();
 }
@@ -437,6 +493,18 @@ function watchDay() {
     render();
   }, setConn);
 }
+
+// ---------- 端末用QRコード（このページと同じ場所の index.html） ----------
+const terminalUrl = new URL('./index.html' + (DEMO ? '?demo' : ''), location.href).href;
+function qrDataUrl(text, cell) {
+  const qr = window.qrcode(0, 'M'); qr.addData(text); qr.make();
+  return qr.createDataURL(cell, cell * 2);
+}
+try { $('qrImg').src = qrDataUrl(terminalUrl, 3); $('qrBig').src = qrDataUrl(terminalUrl, 8); } catch (e) { $('qrBtn').style.display = 'none'; }
+$('qrUrl').textContent = terminalUrl;
+$('qrBtn').onclick = () => $('dlgQr').showModal();
+$('qrClose').onclick = () => $('dlgQr').close();
+$('qrCopy').onclick = async () => { try { await navigator.clipboard.writeText(terminalUrl); toast('URLをコピーしました'); } catch (e) { toast('コピーできませんでした'); } };
 
 $('day').value = ymd(new Date());
 $('day').addEventListener('change', () => { selId = null; $('pdfFrame').removeAttribute('src'); watchDay(); });
