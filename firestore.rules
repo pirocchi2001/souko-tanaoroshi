@@ -1,0 +1,66 @@
+rules_version = '2';
+
+// 倉庫棚卸しシステム Firestore セキュリティルール（暗号化版 schemaVersion 2）
+// ・端末用・母艦用の2アカウント（メール/パスワード認証）で権限を分ける
+// ・在庫の中身（担当・場所・明細）は端末で暗号化済み。平文で置けるのは
+//   棚ID・端末ID・暗号データ・状態・受信日時だけ（それ以外の項目は拒否）
+// ※メールアドレスは Firebase コンソールで作成したものに置き換える
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isTerminal() {
+      return request.auth != null
+        && request.auth.token.email == 'terminal@example.com';
+    }
+
+    function isMother() {
+      return request.auth != null
+        && request.auth.token.email == 'bokan@example.com';
+    }
+
+    function validEnc(e) {
+      return e is map
+        && e.keys().hasOnly(['v', 'alg', 'kid', 'iv', 'ct'])
+        && e.keys().hasAll(['v', 'alg', 'kid', 'iv', 'ct'])
+        && e.v == 1 && e.alg == 'A256GCM'
+        && e.kid is string && e.kid.size() > 0 && e.kid.size() <= 32
+        && e.iv is string && e.iv.size() == 16
+        && e.ct is string && e.ct.size() > 0 && e.ct.size() <= 900000;
+    }
+
+    // 端末から届く棚データの形をチェック
+    function validSheet(d, sheetId) {
+      return d.keys().hasOnly(['schemaVersion', 'sheetId', 'deviceId', 'enc', 'status', 'receivedAt'])
+        && d.keys().hasAll(['schemaVersion', 'sheetId', 'deviceId', 'enc', 'status', 'receivedAt'])
+        && d.schemaVersion == 2
+        && d.sheetId == sheetId
+        && d.deviceId is string && d.deviceId.size() <= 64
+        && validEnc(d.enc)
+        && d.status == 'unprinted'
+        && d.receivedAt == request.time;
+    }
+
+    match /sheets/{sheetId} {
+      // 端末：新規送信
+      allow create: if isTerminal() && validSheet(request.resource.data, sheetId);
+
+      // 端末：同じ棚の再送（未印刷の間だけ上書き可 = 送り直し・訂正に対応）
+      // 母艦：印刷状態の更新のみ
+      allow update: if (isTerminal()
+                        && resource.data.status == 'unprinted'
+                        && validSheet(request.resource.data, sheetId))
+                    || (isMother()
+                        && request.resource.data.diff(resource.data).affectedKeys()
+                             .hasOnly(['status', 'printedAt', 'printCount'])
+                        && request.resource.data.status in ['unprinted', 'printed']);
+
+      // 閲覧・削除は母艦のみ（端末は他人のデータを読めない）
+      allow read, delete: if isMother();
+    }
+
+    // それ以外はすべて拒否
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

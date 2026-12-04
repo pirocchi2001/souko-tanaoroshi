@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>母艦PC 接続チェック</title>
+<style>
+  body { font-family: "Meiryo", "Hiragino Sans", sans-serif; margin: 24px; color: #222; max-width: 900px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 28px 0 8px; border-left: 5px solid #1a73e8; padding-left: 8px; }
+  p.note { color: #555; font-size: 13px; margin: 4px 0 12px; }
+  button { font-size: 15px; padding: 8px 18px; margin: 4px 8px 4px 0; cursor: pointer; border-radius: 6px; border: 1px solid #1a73e8; background: #1a73e8; color: #fff; }
+  button.sub { background: #fff; color: #1a73e8; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { border: 1px solid #ccc; padding: 6px 8px; text-align: left; vertical-align: top; }
+  th { background: #f3f6fb; }
+  .ok { color: #137333; font-weight: bold; }
+  .ng { color: #c5221f; font-weight: bold; }
+  .warn { color: #b06000; font-weight: bold; }
+  .wait { color: #888; }
+  textarea { width: 100%; height: 160px; font-family: monospace; font-size: 12px; }
+  #printArea { display: none; }
+  @media print {
+    @page { size: A4 portrait; margin: 10mm; }
+    body { margin: 0; }
+    .screen { display: none !important; }
+    #printArea { display: block; }
+  }
+  .ruler { position: relative; width: 100mm; height: 12mm; border: 0.3mm solid #000; box-sizing: border-box; }
+  .tick { position: absolute; bottom: 0; width: 0.2mm; background: #000; }
+  .box50 { width: 50mm; height: 50mm; border: 0.3mm solid #000; box-sizing: border-box; display: flex; align-items: center; justify-content: center; font-size: 4mm; }
+</style>
+</head>
+<body>
+<div class="screen">
+  <h1>母艦PC 接続チェック</h1>
+  <p class="note">棚卸しシステムに必要な通信先へ、このPCのChromeから接続できるかを確認します。データは何も送信しません（各サイトに接続できるかを確認するだけです）。</p>
+  <button id="runBtn">チェック開始</button>
+  <button class="sub" id="copyBtn">結果をコピー</button>
+
+  <h2>1. ブラウザ環境</h2>
+  <table id="envTable"><tr><th style="width:38%">項目</th><th>結果</th></tr></table>
+
+  <h2>2. 通信先への接続</h2>
+  <p class="note">「OK」は通信先から応答があったことを示します。社内プロキシの遮断ページが応答してもOKになる場合があるため、★の項目では実際にファイルを読み込めたかまで確認しています。</p>
+  <table id="netTable"><tr><th style="width:38%">通信先</th><th style="width:14%">結果</th><th>詳細</th></tr></table>
+
+  <h2>3. 印刷倍率チェック</h2>
+  <p class="note">下のボタンで印刷し、紙の上で定規を当ててください。枠がちょうど100mm（正方形は50mm）なら倍率は100%です。印刷設定の「倍率」や「ページに合わせる」の状態もメモしておいてください。</p>
+  <button class="sub" onclick="window.print()">テスト印刷</button>
+
+  <h2>結果（コピーして送ってください）</h2>
+  <textarea id="result" readonly></textarea>
+</div>
+
+<div id="printArea">
+  <div style="font-size:5mm;font-weight:bold;margin-bottom:4mm;">印刷倍率チェック（A4縦）</div>
+  <div style="font-size:3.5mm;margin-bottom:2mm;">↓ 横幅がちょうど 100mm なら倍率100%</div>
+  <div class="ruler" id="ruler"></div>
+  <div style="height:8mm"></div>
+  <div class="box50">50mm × 50mm</div>
+  <div style="font-size:3.5mm;margin-top:6mm;line-height:1.6;">
+    実測した横幅：＿＿＿＿mm　／　正方形：＿＿＿＿mm<br>
+    印刷設定の倍率：＿＿＿＿　／　「ページに合わせる」：あり・なし
+  </div>
+</div>
+
+<script>
+// 定規の目盛り（1mm刻み、5mm・10mmで長く）
+(function () {
+  const r = document.getElementById('ruler');
+  for (let i = 1; i < 100; i++) {
+    const t = document.createElement('div');
+    t.className = 'tick';
+    t.style.left = i + 'mm';
+    t.style.height = (i % 10 === 0 ? 8 : i % 5 === 0 ? 5 : 3) + 'mm';
+    r.appendChild(t);
+  }
+})();
+
+const NET_TARGETS = [
+  // [表示名, URL, 種類, 読込後に確認するグローバル変数]
+  ['★Firebase SDK配信 (www.gstatic.com)', 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js', 'script', 'firebase'],
+  ['Firestore本体 (firestore.googleapis.com)', 'https://firestore.googleapis.com/', 'fetch'],
+  ['Storage (firebasestorage.googleapis.com)', 'https://firebasestorage.googleapis.com/', 'fetch'],
+  ['認証 (identitytoolkit.googleapis.com)', 'https://identitytoolkit.googleapis.com/', 'fetch'],
+  ['認証トークン (securetoken.googleapis.com)', 'https://securetoken.googleapis.com/', 'fetch'],
+  ['★ライブラリ配信 jsPDF (cdn.jsdelivr.net)', 'https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js', 'script', 'jspdf'],
+  ['★ライブラリ配信 JsBarcode (cdn.jsdelivr.net)', 'https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js', 'script', 'JsBarcode'],
+  ['★Excel解析 SheetJS (cdn.sheetjs.com)', 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js', 'script', 'XLSX'],
+  ['ホスティング GitHub Pages (github.io)', 'https://octocat.github.io/Spoon-Knife/', 'fetch'],
+  ['ホスティング Cloudflare Pages (pages.dev)', 'https://developers.cloudflare.com/', 'fetch'],
+  ['代替案 Google Apps Script (script.google.com)', 'https://script.google.com/', 'fetch'],
+];
+
+const envRows = [];
+const netRows = [];
+
+function cls(s) { return s === 'OK' ? 'ok' : s === 'NG' ? 'ng' : s === '注意' ? 'warn' : 'wait'; }
+
+function addEnv(label, value, status) {
+  envRows.push([label, value, status || '']);
+  const tr = document.createElement('tr');
+  tr.innerHTML = '<td>' + label + '</td><td><span class="' + cls(status) + '">' + (status ? status + '　' : '') + '</span>' + value + '</td>';
+  document.getElementById('envTable').appendChild(tr);
+}
+
+function withTimeout(p, ms) {
+  return Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('タイムアウト(' + ms / 1000 + '秒)')), ms))]);
+}
+
+function testFetch(url) {
+  return fetch(url + (url.includes('?') ? '&' : '?') + '_t=' + Date.now(), { mode: 'no-cors', cache: 'no-store' });
+}
+
+function testScript(url, globalName) {
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = url;
+    s.onload = () => (window[globalName] ? resolve() : reject(new Error('読込はできたが中身が違う（遮断ページの可能性）')));
+    s.onerror = () => reject(new Error('読込失敗（遮断または接続不可）'));
+    document.head.appendChild(s);
+  });
+}
+
+async function runEnv() {
+  const ua = navigator.userAgent;
+  const m = ua.match(/Chrome\/(\d+)/);
+  const ver = m ? parseInt(m[1], 10) : 0;
+  addEnv('Chromeバージョン', m ? m[1] : '不明（Chrome以外？）', ver >= 110 ? 'OK' : '注意');
+  addEnv('OS', navigator.platform || '不明', '');
+  addEnv('オンライン状態', navigator.onLine ? 'オンライン' : 'オフライン', navigator.onLine ? 'OK' : 'NG');
+  addEnv('開き方', location.protocol === 'file:' ? 'ファイルを直接開いている (file://)' : location.protocol + '//' + location.host, '');
+  addEnv('IndexedDB', await new Promise(res => {
+    try {
+      const req = indexedDB.open('bokan-check-test', 1);
+      req.onsuccess = () => { req.result.close(); indexedDB.deleteDatabase('bokan-check-test'); res('使用可'); };
+      req.onerror = () => res('使用不可');
+    } catch (e) { res('使用不可: ' + e.message); }
+  }), '');
+  envRows[envRows.length - 1][2] = envRows[envRows.length - 1][1] === '使用可' ? 'OK' : 'NG';
+  document.querySelectorAll('#envTable tr')[envRows.length].children[1].innerHTML =
+    '<span class="' + cls(envRows[envRows.length - 1][2]) + '">' + envRows[envRows.length - 1][2] + '　</span>' + envRows[envRows.length - 1][1];
+  // file:// では Service Worker を登録できない（母艦は使わないので判定対象外）
+  if (location.protocol === 'file:') addEnv('Service Worker', '判定対象外（ファイルを直接開いているため。母艦では使わない機能）', '');
+  else addEnv('Service Worker', 'serviceWorker' in navigator && window.isSecureContext ? '対応' : '非対応', 'serviceWorker' in navigator && window.isSecureContext ? 'OK' : '注意');
+  addEnv('ポップアップ/印刷', typeof window.print === 'function' ? '印刷機能あり' : 'なし', typeof window.print === 'function' ? 'OK' : 'NG');
+}
+
+async function runNet() {
+  const table = document.getElementById('netTable');
+  for (const [label, url, kind, g] of NET_TARGETS) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = '<td>' + label + '</td><td class="wait">確認中…</td><td></td>';
+    table.appendChild(tr);
+    const t0 = performance.now();
+    let status, detail;
+    try {
+      await withTimeout(kind === 'script' ? testScript(url, g) : testFetch(url), 10000);
+      status = 'OK';
+      detail = Math.round(performance.now() - t0) + 'ms';
+    } catch (e) {
+      status = 'NG';
+      detail = e.message || String(e);
+    }
+    tr.children[1].className = cls(status);
+    tr.children[1].textContent = status;
+    tr.children[2].textContent = detail;
+    netRows.push([label, status, detail]);
+  }
+}
+
+function buildResult() {
+  const lines = ['【母艦PC 接続チェック結果】 ' + new Date().toLocaleString('ja-JP'), '', '■ブラウザ環境'];
+  envRows.forEach(r => lines.push('- ' + r[0] + '：' + (r[2] ? r[2] + ' ' : '') + r[1]));
+  lines.push('', '■通信先');
+  netRows.forEach(r => lines.push('- ' + r[0] + '：' + r[1] + '（' + r[2] + '）'));
+  lines.push('', '■印刷倍率（手書きで追記）', '- 実測横幅：　mm ／ 正方形：　mm ／ 倍率設定：');
+  document.getElementById('result').value = lines.join('\n');
+}
+
+document.getElementById('runBtn').onclick = async () => {
+  const btn = document.getElementById('runBtn');
+  btn.disabled = true; btn.textContent = 'チェック中…';
+  envRows.length = 0; netRows.length = 0;
+  document.querySelectorAll('#envTable tr:not(:first-child), #netTable tr:not(:first-child)').forEach(el => el.remove());
+  await runEnv();
+  await runNet();
+  buildResult();
+  btn.disabled = false; btn.textContent = 'もう一度チェック';
+};
+
+document.getElementById('copyBtn').onclick = async () => {
+  const ta = document.getElementById('result');
+  if (!ta.value) { alert('先に「チェック開始」を押してください'); return; }
+  try { await navigator.clipboard.writeText(ta.value); }
+  catch (e) { ta.select(); document.execCommand('copy'); }
+  document.getElementById('copyBtn').textContent = 'コピーしました';
+  setTimeout(() => (document.getElementById('copyBtn').textContent = '結果をコピー'), 2000);
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#1f2a44">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="棚卸し">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="./manifest.json">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<title>棚卸し</title>
+<script src="./lib/barcode-detector.js"></script>
+<style>
+  :root { --bg:#f3f5f8; --ink:#1b1f27; --sub:#5d6573; --line:#d8dde5; --blue:#1a56c4; --red:#d32f2f; --green:#2e7d32; --navy:#1f2a44; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--ink); font-family:-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif; font-size:16px; overscroll-behavior:none; }
+  body { padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  button { font:inherit; border:0; border-radius:12px; padding:12px 14px; background:#fff; color:var(--ink); box-shadow:0 0 0 1px var(--line) inset; touch-action:manipulation; }
+  button.primary { background:var(--blue); color:#fff; box-shadow:none; font-weight:700; }
+  button.danger { color:var(--red); }
+  button:disabled { opacity:.4; }
+  input, select { font:inherit; width:100%; padding:12px; border:1px solid var(--line); border-radius:10px; background:#fff; }
+  label { display:block; font-size:13px; color:var(--sub); margin:12px 0 4px; }
+  .screen { display:none; min-height:100%; flex-direction:column; }
+  .screen.on { display:flex; }
+  .bar { display:flex; align-items:center; gap:8px; padding:10px 12px; background:var(--navy); color:#fff; }
+  .bar h1 { font-size:17px; margin:0; flex:1; }
+  .bar button { background:transparent; color:#fff; box-shadow:0 0 0 1px #ffffff55 inset; padding:8px 12px; font-size:14px; }
+  .pad { padding:16px; }
+  .card { background:#fff; border-radius:14px; padding:14px; margin:12px 16px; box-shadow:0 0 0 1px var(--line) inset; }
+  .card h2 { font-size:15px; margin:0 0 6px; }
+  .muted { color:var(--sub); font-size:13px; }
+  .warn { background:#fff3e0; color:#8a4b00; border-radius:10px; padding:10px 12px; font-size:13px; margin:12px 16px 0; white-space:pre-line; }
+  .err { background:#fdecea; color:var(--red); }
+  .big { width:100%; padding:18px; font-size:18px; }
+  .row { display:flex; gap:8px; }
+  .row > * { flex:1; }
+  .badge { display:inline-block; font-size:11px; font-weight:700; padding:2px 7px; border-radius:6px; }
+  .badge.exp { background:var(--red); color:#fff; }
+  .badge.pending { background:#fff3e0; color:#e65100; }
+  .badge.sent { background:#e8f5e9; color:var(--green); }
+  .badge.rejected { background:#fdecea; color:var(--red); }
+  /* 作業画面 */
+  #hdr { display:flex; gap:10px; align-items:center; padding:8px 12px; background:var(--navy); color:#fff; font-size:14px; }
+  #hdr .vals { flex:1; display:flex; gap:12px; flex-wrap:wrap; }
+  #hdr b { font-size:16px; }
+  #camWrap { position:relative; background:#000; height:34vh; min-height:200px; overflow:hidden; }
+  #cam { width:100%; height:100%; object-fit:cover; }
+  #roi { position:absolute; left:8%; right:8%; top:35%; height:30%; border:3px solid #00e676; border-radius:10px; box-shadow:0 0 0 2000px #00000066; pointer-events:none; }
+  #camMsg { position:absolute; inset:0; display:none; align-items:center; justify-content:center; color:#fff; text-align:center; padding:20px; font-size:14px; }
+  #camTools { position:absolute; right:8px; bottom:8px; display:flex; gap:6px; }
+  #camTools button { padding:8px 10px; font-size:13px; background:#000000aa; color:#fff; box-shadow:0 0 0 1px #ffffff66 inset; }
+  #sumBar { display:flex; justify-content:space-between; padding:8px 14px; font-size:14px; background:#fff; border-bottom:1px solid var(--line); }
+  #items { flex:1; overflow:auto; background:#fff; }
+  .it { display:flex; align-items:center; gap:10px; padding:10px 14px; border-bottom:1px solid #eef0f3; }
+  .it.exp { background:#fff5f5; box-shadow:4px 0 0 var(--red) inset; }
+  .it .jan { flex:1; font-family:ui-monospace,Menlo,monospace; font-size:15px; }
+  .it .qty { font-size:20px; font-weight:800; min-width:56px; text-align:right; }
+  .it button { padding:8px 10px; font-size:13px; }
+  #workFoot { padding:10px 12px calc(10px + env(safe-area-inset-bottom)); background:var(--bg); border-top:1px solid var(--line); display:flex; gap:8px; }
+  /* モーダル */
+  .modal { position:fixed; inset:0; background:#0008; display:none; align-items:flex-end; justify-content:center; z-index:50; }
+  .modal.on { display:flex; }
+  .sheet { background:#fff; width:100%; max-width:560px; border-radius:18px 18px 0 0; padding:14px 14px calc(14px + env(safe-area-inset-bottom)); max-height:92vh; overflow:auto; }
+  .sheet h3 { margin:2px 0 10px; font-size:17px; }
+  #qJan { font-family:ui-monospace,Menlo,monospace; font-size:20px; text-align:center; letter-spacing:1px; }
+  #qAlert { display:none; background:var(--red); color:#fff; text-align:center; font-weight:800; font-size:20px; border-radius:10px; padding:10px; margin:8px 0; }
+  #qMerge { text-align:center; color:var(--sub); font-size:14px; min-height:20px; margin:4px 0; }
+  #qDisp { text-align:center; font-size:48px; font-weight:800; padding:4px 0 8px; min-height:66px; }
+  .quick { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-bottom:8px; }
+  .quick button { font-size:20px; font-weight:700; padding:14px 0; background:#eef3ff; box-shadow:none; color:var(--blue); }
+  .keys { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+  .keys button { font-size:28px; font-weight:700; padding:16px 0; }
+  #qOk { margin-top:8px; }
+  #toast { position:fixed; left:50%; top:calc(60px + env(safe-area-inset-top)); transform:translateX(-50%); background:#222; color:#fff; padding:10px 16px; border-radius:10px; font-size:15px; opacity:0; transition:opacity .25s; pointer-events:none; z-index:80; max-width:90vw; text-align:center; }
+  #toast.on { opacity:.95; }
+  #updateBar { display:none; position:fixed; left:12px; right:12px; bottom:calc(12px + env(safe-area-inset-bottom)); background:var(--navy); color:#fff; border-radius:12px; padding:10px 12px; z-index:60; align-items:center; gap:10px; }
+  #updateBar.on { display:flex; }
+  #updateBar span { flex:1; font-size:14px; }
+  table.mini { width:100%; border-collapse:collapse; font-size:13px; }
+  table.mini td { padding:6px 4px; border-bottom:1px solid #eef0f3; }
+</style>
+</head>
+<body>
+
+<!-- 起動できない（iPhoneでホーム画面アプリ以外） -->
+<section class="screen" id="s-blocked">
+  <div class="bar"><h1>棚卸し</h1></div>
+  <div class="warn err" id="blockedMsg" style="margin-top:16px"></div>
+</section>
+
+<!-- 作業開始 -->
+<section class="screen" id="s-start">
+  <div class="bar"><h1>棚卸し</h1><button id="toOutbox">送信状況 <span id="obCount"></span></button><button id="toSettings">設定</button></div>
+  <div id="startWarn"></div>
+  <div class="card">
+    <h2>期限切れリスト</h2>
+    <div id="masterInfo" class="muted">読み込み中…</div>
+  </div>
+  <div class="pad" style="padding-top:0">
+    <label>担当者番号（必須）</label>
+    <input id="fStaff" inputmode="numeric" maxlength="20" autocomplete="off">
+    <div class="row">
+      <div><label>DPT</label><input id="fDpt" inputmode="numeric" maxlength="20" autocomplete="off"></div>
+      <div><label>ゴンドラNo</label><input id="fGondola" maxlength="20" autocomplete="off"></div>
+    </div>
+    <label>棚No・箱No</label>
+    <input id="fShelf" maxlength="20" autocomplete="off">
+    <div style="height:16px"></div>
+    <button class="primary big" id="startBtn" disabled>作業開始</button>
+    <div class="muted" id="startHint" style="margin-top:8px;text-align:center"></div>
+  </div>
+</section>
+
+<!-- 作業（スキャン） -->
+<section class="screen" id="s-work" style="height:100%">
+  <div id="hdr">
+    <div class="vals"><span>担当 <b id="hStaff"></b></span><span>DPT <b id="hDpt"></b></span><span>G <b id="hGondola"></b></span><span>棚 <b id="hShelf"></b></span></div>
+    <button id="hEdit" style="padding:6px 10px;font-size:13px;background:transparent;color:#fff;box-shadow:0 0 0 1px #ffffff66 inset">修正</button>
+  </div>
+  <div id="camWrap">
+    <video id="cam" playsinline muted></video>
+    <div id="roi"></div>
+    <div id="camMsg"></div>
+    <div id="camTools"><button id="againBtn">同じ商品をもう一度</button><button id="manualBtn">JAN手入力</button></div>
+  </div>
+  <div id="sumBar"><span id="sumItems">0品目</span><span id="sumQty">合計 0点</span><span id="sumExp"></span></div>
+  <div id="items"></div>
+  <div id="workFoot">
+    <button class="primary big" id="completeBtn" disabled>この棚を完了して送信</button>
+  </div>
+</section>
+
+<!-- 完了 -->
+<section class="screen" id="s-done">
+  <div class="bar"><h1>棚の完了</h1></div>
+  <div class="card">
+    <h2 id="doneTitle"></h2>
+    <div id="doneInfo" class="muted"></div>
+    <div style="margin-top:10px"><span id="doneState" class="badge pending">送信待ち</span> <span id="doneMsg" class="muted"></span></div>
+  </div>
+  <div class="pad">
+    <button class="primary big" id="nextBtn">次の棚へ</button>
+    <div style="height:10px"></div>
+    <div class="row"><button id="donePdf">PDFを確認</button><button id="doneSend">今すぐ送信</button></div>
+  </div>
+</section>
+
+<!-- 送信状況 -->
+<section class="screen" id="s-outbox">
+  <div class="bar"><h1>送信状況</h1><button id="obBack">戻る</button></div>
+  <div class="pad" style="padding-bottom:0"><button class="primary big" id="obSend">未送信を今すぐ送信</button><div class="muted" id="obNet" style="margin-top:6px;text-align:center"></div></div>
+  <div class="card"><table class="mini" id="obList"></table></div>
+</section>
+
+<!-- 設定 -->
+<section class="screen" id="s-settings">
+  <div class="bar"><h1>設定</h1><button id="setBack">戻る</button></div>
+  <div class="card">
+    <h2>端末ログイン</h2>
+    <div id="loginState" class="muted"></div>
+    <form id="loginForm">
+      <label>メールアドレス</label><input id="lEmail" type="email" autocomplete="username">
+      <label>パスワード</label><input id="lPass" type="password" autocomplete="current-password">
+      <div style="height:10px"></div><button class="primary" style="width:100%">ログイン</button>
+    </form>
+    <button id="logoutBtn" class="danger" style="width:100%;display:none;margin-top:8px">ログアウト</button>
+  </div>
+  <div class="card">
+    <h2>暗号キー（合言葉）</h2>
+    <div class="muted">在庫データは端末で暗号化してから送ります。母艦にも同じ合言葉を入れてください。<b>忘れると送ったデータが誰にも読めなくなります。</b></div>
+    <div id="keyState" class="muted" style="margin-top:8px"></div>
+    <label>合言葉（8文字以上）</label><input id="kPass" type="password" autocomplete="off">
+    <label>もう一度</label><input id="kPass2" type="password" autocomplete="off">
+    <div style="height:10px"></div><button class="primary" id="kSave" style="width:100%">この合言葉を設定</button>
+  </div>
+  <div class="card">
+    <h2>期限切れリストの読込</h2>
+    <div class="muted">Excel（.xlsx / .xls）またはCSV。ファイルは端末内で読むだけで、外部には送信しません。</div>
+    <label>ファイル</label><input id="mFile" type="file" accept=".xlsx,.xls,.csv">
+    <div id="mPick" style="display:none">
+      <div id="mSheetWrap"><label>シート</label><select id="mSheet"></select></div>
+      <label>JANの列</label><select id="mCol"></select>
+      <div style="height:10px"></div><button class="primary" id="mImport" style="width:100%">この内容で取り込む</button>
+    </div>
+    <div id="mResult" class="muted" style="margin-top:10px;white-space:pre-line"></div>
+  </div>
+  <div class="card"><h2>この端末</h2><div class="muted" id="devInfo"></div></div>
+</section>
+
+<!-- 数量入力 -->
+<div class="modal" id="m-qty"><div class="sheet">
+  <div id="qJan"></div>
+  <div id="qAlert">⚠ 期限切れ商品です</div>
+  <div id="qMerge"></div>
+  <div id="qDisp">0</div>
+  <div class="quick"><button data-q="1">1</button><button data-q="6">6</button><button data-q="12">12</button><button data-q="24">24</button></div>
+  <div class="keys">
+    <button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button>
+    <button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button>
+    <button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button>
+    <button data-k="C" style="font-size:18px">取消</button><button data-k="0">0</button><button data-k="B" style="font-size:20px">⌫</button>
+  </div>
+  <div class="row" id="qOk"><button id="qCancel" style="flex:0 0 30%">やめる</button><button class="primary big" id="qConfirm">確定</button></div>
+</div></div>
+
+<!-- JAN手入力 -->
+<div class="modal" id="m-manual"><div class="sheet">
+  <h3>JANを手入力</h3>
+  <input id="manJan" inputmode="numeric" maxlength="13" placeholder="13桁" autocomplete="off">
+  <div class="muted" id="manErr" style="color:var(--red);min-height:20px;margin-top:6px"></div>
+  <div class="row"><button id="manCancel">やめる</button><button class="primary" id="manOk">次へ（数量入力）</button></div>
+</div></div>
+
+<!-- 訂正 -->
+<div class="modal" id="m-edit"><div class="sheet">
+  <h3>訂正</h3>
+  <label>JANコード（13桁）</label><input id="eJan" inputmode="numeric" maxlength="13" autocomplete="off">
+  <label>数量</label><input id="eQty" inputmode="numeric" maxlength="4" autocomplete="off">
+  <div class="muted" id="eErr" style="color:var(--red);min-height:20px;margin-top:6px"></div>
+  <div class="row"><button class="danger" id="eDel">この行を削除</button><button id="eCancel">閉じる</button><button class="primary" id="eSave">保存</button></div>
+</div></div>
+
+<!-- ヘッダー修正 -->
+<div class="modal" id="m-header"><div class="sheet">
+  <h3>担当・場所の修正</h3>
+  <label>担当者番号（必須）</label><input id="xStaff" inputmode="numeric" maxlength="20">
+  <div class="row">
+    <div><label>DPT</label><input id="xDpt" inputmode="numeric" maxlength="20"></div>
+    <div><label>ゴンドラNo</label><input id="xGondola" maxlength="20"></div>
+  </div>
+  <label>棚No・箱No</label><input id="xShelf" maxlength="20">
+  <div class="muted" id="xErr" style="color:var(--red);min-height:20px;margin-top:6px"></div>
+  <div class="row"><button id="xCancel">閉じる</button><button class="primary" id="xSave">保存</button></div>
+  <div style="height:18px"></div>
+  <button class="danger" id="xDiscard" style="width:100%">この棚の作業を破棄する</button>
+</div></div>
+
+<!-- 確認ダイアログ -->
+<div class="modal" id="m-confirm" style="align-items:center"><div class="sheet" style="border-radius:18px;margin:16px">
+  <h3 id="cTitle"></h3>
+  <div id="cBody" class="muted" style="white-space:pre-line;margin-bottom:14px"></div>
+  <div class="row"><button id="cNo">やめる</button><button class="primary" id="cYes">OK</button></div>
+</div></div>
+
+<div id="toast"></div>
+<div id="updateBar"><span>新しい版があります</span><button id="updateBtn" class="primary" style="padding:8px 14px">更新</button></div>
+
+<script type="module" src="./app.js"></script>
+</body>
+</html>
