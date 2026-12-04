@@ -461,7 +461,15 @@ $('csvBtn').onclick = () => {
     r.items.forEach((it, i) => lines.push([d ? d.toLocaleString('ja-JP') : '', r.staffNo, r.dpt, r.gondola, r.shelf, i + 1,
       `="${it.jan}"`, it.qty, it.expired ? '期限切' : '', r.status === 'printed' ? '印刷済' : '未印刷']));
   }
-  const csv = '﻿' + lines.map((l) => l.map((v) => (/^=/.test(String(v)) ? v : `"${String(v ?? '').replace(/"/g, '""')}"`)).join(',')).join('\r\n');
+  // JAN列（7列目）だけは指数表記を防ぐ ="…" のまま出す。それ以外で = + - @ で始まる値は
+  // 先頭に ' を付け、Excelに数式として実行させない（CSVインジェクション対策）
+  const cell = (v, i) => {
+    const t = String(v ?? '');
+    if (i === 6 && /^="\d{13}"$/.test(t)) return t;
+    const safe = /^[=+\-@\t\r]/.test(t) ? "'" + t : t;
+    return `"${safe.replace(/"/g, '""')}"`;
+  };
+  const csv = '﻿' + lines.map((l) => l.map(cell).join(',')).join('\r\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
   a.download = `棚卸し_${$('day').value}.csv`;
