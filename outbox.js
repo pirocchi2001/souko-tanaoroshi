@@ -6,13 +6,11 @@
 // - 送信成功（サーバー受領）を確認してから「送信済み」にする
 // - 送信先は SENDER を差し替えればクラウド以外の方式にも変更可能
 
-import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
+// Firebase SDK は lib/firebase.js に同梱（CDNから読まない。作り方は tools/build-lib.mjs）
 import {
-  initializeFirestore, memoryLocalCache, doc, setDoc, serverTimestamp,
-} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
-import {
-  getAuth, signInWithEmailAndPassword, setPersistence, indexedDBLocalPersistence,
-} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
+  initializeApp, initializeFirestore, memoryLocalCache, doc, setDoc, serverTimestamp, Timestamp,
+  getAuth, signInWithEmailAndPassword, signOut, setPersistence, indexedDBLocalPersistence,
+} from './lib/firebase.js';
 
 // ---- 設定は firebase-config.js（母艦と共通）を書き換える ----
 import { FIREBASE_CONFIG } from './firebase-config.js';
@@ -106,7 +104,6 @@ export async function loginState() {
   return auth.currentUser ? auth.currentUser.email : null;
 }
 export async function terminalLogout() {
-  const { signOut } = await import('https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js');
   await signOut(auth);
 }
 

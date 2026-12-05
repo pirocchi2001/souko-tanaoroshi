@@ -14,8 +14,9 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const DEMO = new URLSearchParams(location.search).has('demo');
 const LIBS = {
-  jspdf: 'https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js',
-  xlsx: 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js',
+  // 同梱版（lib/）。CDNは使わない
+  jspdf: './lib/jspdf.umd.min.js',
+  xlsx: './lib/xlsx.full.min.js',
 };
 
 // ---------- 共通部品 ----------

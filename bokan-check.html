@@ -80,14 +80,14 @@
 
 const NET_TARGETS = [
   // [表示名, URL, 種類, 読込後に確認するグローバル変数]
-  ['★Firebase SDK配信 (www.gstatic.com)', 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js', 'script', 'firebase'],
+  // 外部ライブラリは lib/ に同梱済み（外部CDNは使わない）。同じ場所から読めるかを確認
+  ['同梱ライブラリ Firebase SDK (lib/firebase.js)', './lib/firebase.js', 'fetch'],
+  ['★同梱ライブラリ jsPDF (lib/)', './lib/jspdf.umd.min.js', 'script', 'jspdf'],
+  ['★同梱ライブラリ SheetJS (lib/)', './lib/xlsx.full.min.js', 'script', 'XLSX'],
   ['Firestore本体 (firestore.googleapis.com)', 'https://firestore.googleapis.com/', 'fetch'],
   ['Storage (firebasestorage.googleapis.com)', 'https://firebasestorage.googleapis.com/', 'fetch'],
   ['認証 (identitytoolkit.googleapis.com)', 'https://identitytoolkit.googleapis.com/', 'fetch'],
   ['認証トークン (securetoken.googleapis.com)', 'https://securetoken.googleapis.com/', 'fetch'],
-  ['★ライブラリ配信 jsPDF (cdn.jsdelivr.net)', 'https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js', 'script', 'jspdf'],
-  ['★ライブラリ配信 JsBarcode (cdn.jsdelivr.net)', 'https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js', 'script', 'JsBarcode'],
-  ['★Excel解析 SheetJS (cdn.sheetjs.com)', 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js', 'script', 'XLSX'],
   ['ホスティング GitHub Pages (github.io)', 'https://octocat.github.io/Spoon-Knife/', 'fetch'],
   ['ホスティング Cloudflare Pages (pages.dev)', 'https://developers.cloudflare.com/', 'fetch'],
   ['代替案 Google Apps Script (script.google.com)', 'https://script.google.com/', 'fetch'],

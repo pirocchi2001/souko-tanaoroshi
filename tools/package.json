@@ -1,0 +1,12 @@
+{
+  "name": "tanaoroshi-lib-build",
+  "private": true,
+  "description": "lib/ に同梱する外部ライブラリの取得・束ね用（node build-lib.mjs）",
+  "type": "module",
+  "devDependencies": {
+    "@e965/xlsx": "0.20.3",
+    "esbuild": "0.23.1",
+    "firebase": "10.12.2",
+    "jspdf": "2.5.1"
+  }
+}

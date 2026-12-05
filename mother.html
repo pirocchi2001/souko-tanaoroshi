@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>棚卸し 母艦</title>
-<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+<script src="./lib/jspdf.umd.min.js"></script>
 <script src="./lib/qrcode.js"></script>
 <style>
   /* 作業ツール（sagyo-tool）と同じ配色・部品 */
@@ -222,11 +222,11 @@ function toast(msg) {
 // ===================== データの取得元 =====================
 // Firestore 版とデモ版を同じ形で扱う
 async function createFirebaseStore() {
-  const { FIREBASE_CONFIG, FIREBASE_SDK } = await import('./firebase-config.js');
-  const { initializeApp } = await import(`${FIREBASE_SDK}/firebase-app.js`);
-  const fs = await import(`${FIREBASE_SDK}/firebase-firestore.js`);
-  const au = await import(`${FIREBASE_SDK}/firebase-auth.js`);
-  const app = initializeApp(FIREBASE_CONFIG);
+  const { FIREBASE_CONFIG } = await import('./firebase-config.js');
+  // Firebase SDK は lib/firebase.js に同梱（CDNが遮断された会社PCでも動くように）
+  const fb = await import('./lib/firebase.js');
+  const fs = fb, au = fb;
+  const app = fb.initializeApp(FIREBASE_CONFIG);
   const db = fs.getFirestore(app);
   const auth = au.getAuth(app);
   return {

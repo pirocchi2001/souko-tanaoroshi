@@ -22,3 +22,15 @@
 4. 端末・母艦の両方で、同じ暗号キー（合言葉）を設定する
 
 このリポジトリにはパスワード・合言葉・在庫データは含まれません。
+
+## 外部ライブラリ（同梱）
+Firebase JS SDK（app/firestore/auth）・jsPDF・SheetJS は `lib/` に同梱しており、外部CDNからは読み込みません（CDN経由の改ざん対策、会社PCでCDNが遮断されても動くように）。
+
+| ファイル | 中身 | 版 |
+| --- | --- | --- |
+| `lib/firebase.js` | Firebase SDK（app・firestore・auth を esbuild で1本のESMに束ねたもの） | firebase 10.12.2 |
+| `lib/jspdf.umd.min.js` | jsPDF | 2.5.1 |
+| `lib/xlsx.full.min.js` | SheetJS | 0.20.3（公式npmに無いため、公式配布物の再公開パッケージ `@e965/xlsx` から取得） |
+
+- 作り直し・版の更新：`cd tools && npm ci && node build-lib.mjs`（版は `tools/package.json` で固定）
+- `lib/SHA256SUMS` に同梱物のハッシュを記録。更新したら `sw.js` の `VERSION` も上げる

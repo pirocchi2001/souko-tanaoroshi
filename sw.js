@@ -1,10 +1,10 @@
 // sw.js — オフラインで起動するための Service Worker
 //
-// ・アプリ本体と外部ライブラリを丸ごとキャッシュ（キャッシュ優先）
+// ・アプリ本体と同梱ライブラリ（lib/）を丸ごとキャッシュ（キャッシュ優先）
 // ・Firestore など通信APIは素通し（キャッシュしない）
 // ・新しい版は「作業の区切り」で画面側から適用する（作業途中に勝手に切り替えない）
 
-const VERSION = 'v1.5.0'; // 公開のたびに変える
+const VERSION = 'v1.6.0'; // 公開のたびに変える
 const CACHE = 'tanaoroshi-' + VERSION;
 
 const APP_FILES = [
@@ -27,25 +27,20 @@ const APP_FILES = [
   './import.js',
   './lib/barcode-detector.js',
   './lib/zxing_reader.wasm',
+  './lib/firebase.js',
+  './lib/jspdf.umd.min.js',
+  './lib/xlsx.full.min.js',
   './icon-192.png',
   './icon-512.png',
 ];
 
-// バージョン固定のURLにする（勝手に中身が変わらないように）
-const LIB_FILES = [
-  'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js',
-  'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js',
-  'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js',
-  'https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js',
-  'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js',
-];
+// 外部ライブラリ（Firebase SDK・jsPDF・SheetJS）は lib/ に同梱したので、外部CDNからは何も取らない
 
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
     // 1つでも失敗したらインストール失敗 → 旧版が動き続ける（中途半端なキャッシュを作らない）
     await cache.addAll(APP_FILES);
-    await cache.addAll(LIB_FILES.map((u) => new Request(u, { mode: 'cors' })));
   })());
   // skipWaiting はしない（画面側の指示を待つ）
 });
