@@ -81,6 +81,31 @@
   #dlgQr img{width:280px;height:280px;image-rendering:pixelated;margin:6px auto 10px;display:block}
   #qrUrl{font-family:ui-monospace,Menlo,monospace;font-size:12.5px;background:#f4f7fa;border-radius:7px;padding:8px;word-break:break-all;margin:8px 0}
   #dlgQr ol{text-align:left;font-size:13.5px;line-height:1.8;margin:10px 0 0;padding-left:22px}
+  /* 受信一覧／棚の進捗 の切り替え */
+  .tabs{display:flex;gap:3px;background:#eef2f6;border-radius:9px;padding:3px;margin-left:auto}
+  .tabs button{padding:5px 12px;background:transparent;font-size:13px;color:var(--sub)}
+  .tabs button.on{background:white;color:var(--ink);box-shadow:0 1px 2px rgba(31,45,61,.12)}
+  .tabs .cnt{display:inline-block;margin-left:4px;padding:0 6px;border-radius:999px;background:var(--red);color:white;font-size:11px}
+  .view{flex:1;display:flex;flex-direction:column;min-height:0}
+  .progbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px 12px;border-bottom:1px solid var(--line)}
+  .progbar .info{flex:1;min-width:220px;font-size:12.5px;color:var(--sub);line-height:1.5}
+  .progbar .info b{color:var(--ink)}
+  .legend{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--sub);padding:8px 16px 0}
+  #progTable td.n{text-align:right;font-weight:600;width:1%}
+  #progTable td.n.zero{color:#b6bec8;font-weight:normal}
+  #progTable td.miss{color:var(--red)}
+  #progTable tbody tr{cursor:default}
+  #progTable tbody tr:hover{background:inherit}
+  #progTable tr.dpt td{background:#f4f7fa;font-weight:700;border-top:1px solid var(--line)}
+  #progTable tr.g.has-miss td:first-child{box-shadow:4px 0 0 var(--red) inset}
+  #progTable td.shelves{white-space:normal;width:100%}
+  .chips{display:flex;flex-wrap:wrap;gap:4px}
+  .chip{font:inherit;font-size:12px;padding:1px 9px;border-radius:999px;font-weight:700;border:1px solid transparent;cursor:pointer;line-height:1.6}
+  .chip.unprinted{background:#fdf3d6;color:#8a6400}
+  .chip.printed{background:#e7f5e4;color:#2f7a22}
+  .chip.missing{background:#fde8ea;color:var(--red);border-color:#f0c4c8;cursor:default}
+  .chip.extra{border-style:dashed;border-color:#9aa6b2}
+  .chip sup{font-size:10px;margin-left:2px}
   #toast{position:fixed;left:50%;bottom:30px;transform:translateX(-50%);background:var(--ink);color:white;padding:12px 20px;border-radius:8px;font-size:15px;opacity:0;transition:opacity .3s;pointer-events:none;max-width:90%}
   #toast.show{opacity:.96}
 </style>
@@ -121,7 +146,13 @@
 
 <main id="appView" style="display:none">
   <section id="left" class="card">
-    <div class="cardhead">受信一覧 <small id="dayLabel"></small></div>
+    <div class="cardhead"><span id="leftTitle">受信一覧</span> <small id="dayLabel"></small>
+      <div class="tabs" role="tablist">
+        <button id="listBtn" class="on" role="tab" aria-selected="true">受信一覧</button>
+        <button id="progBtn" role="tab" aria-selected="false">棚の進捗<span class="cnt" id="missCnt" style="display:none"></span></button>
+      </div>
+    </div>
+    <div class="view" id="listView">
     <div class="filters">
       <input type="search" id="q" placeholder="担当者番号・ゴンドラ・DPT・棚で絞り込み">
       <select id="fStatus">
@@ -146,6 +177,24 @@
     <div class="foot">
       <span id="counts"></span><span class="sp"></span>
       <button id="csvBtn">表示中をCSV出力</button>
+    </div>
+    </div>
+
+    <!-- 棚の進捗：受信日のデータを DPT→ゴンドラ ごとに集計。予定の棚一覧を読み込むと未着を赤で表示 -->
+    <div class="view" id="progView" style="display:none">
+      <div class="progbar">
+        <div class="info" id="progInfo"></div>
+        <input type="file" id="planFile" accept=".xlsx,.xls,.csv" style="display:none">
+        <button id="planBtn" title="DPT・ゴンドラ・棚の3列があるExcel/CSV">予定の棚一覧を読み込む</button>
+        <button class="danger" id="planClear" style="display:none">予定を外す</button>
+      </div>
+      <div class="legend"><span class="chip printed">印刷済</span><span class="chip unprinted">未印刷</span><span class="chip missing">未着</span><span class="chip extra" style="background:white">予定外</span><span>棚をクリックすると、その棚のPDFを表示します</span></div>
+      <div class="listwrap">
+        <table id="progTable">
+          <thead><tr><th>DPT</th><th>ゴンドラ</th><th>受信</th><th>未印刷</th><th>印刷済</th><th class="pcol">予定</th><th class="pcol">未着</th><th>棚</th></tr></thead>
+          <tbody id="progList"></tbody>
+        </table>
+      </div>
     </div>
   </section>
 
@@ -374,6 +423,7 @@ function render() {
   { const [, mm, dd] = $('day').value.split('-'); $('dayLabel').textContent = `${+mm}/${+dd} 受信 ${rows.length}件・未印刷 ${un}件`; }
   document.title = un ? `(${un}) 棚卸し 母艦` : '棚卸し 母艦';
   updateToolbar();
+  renderProgress();
 }
 
 function selected() { return rows.find((r) => r.id === selId) || null; }
@@ -475,6 +525,171 @@ $('csvBtn').onclick = () => {
   a.download = `棚卸し_${$('day').value}.csv`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+};
+
+// ===================== 棚の進捗 =====================
+// 受信日のデータを DPT→ゴンドラ ごとに集計する。
+// 「予定の棚一覧」（Excel/CSV：DPT・ゴンドラ・棚の列）を読み込むと、まだ届いていない棚を赤で出す。
+// 予定はこのPCのブラウザに保存（在庫の中身は含まない。日付が変わっても使える）
+const PLAN_KEY = 'tanaoroshi-plan-v1';
+let plan = null; // { name, loadedAt, rows: [{ dpt, gondola, shelf }] }
+try { plan = JSON.parse(localStorage.getItem(PLAN_KEY) || 'null'); } catch (e) { plan = null; }
+// 照合用：全角→半角、前後の空白、数字だけなら先頭の0を無視（"05" と "5" を同じ棚とみなす）
+const norm = (v) => { const t = String(v ?? '').normalize('NFKC').trim().toUpperCase(); return /^\d+$/.test(t) ? t.replace(/^0+(?=\d)/, '') : t; };
+let progOn = false;
+
+function setTab(prog) {
+  progOn = prog;
+  $('listView').style.display = prog ? 'none' : 'flex';
+  $('progView').style.display = prog ? 'flex' : 'none';
+  $('listBtn').classList.toggle('on', !prog); $('progBtn').classList.toggle('on', prog);
+  $('listBtn').setAttribute('aria-selected', String(!prog)); $('progBtn').setAttribute('aria-selected', String(prog));
+  $('leftTitle').textContent = prog ? '棚の進捗' : '受信一覧';
+  renderProgress();
+}
+$('listBtn').onclick = () => setTab(false);
+$('progBtn').onclick = () => setTab(true);
+
+function buildProgress() {
+  const groups = new Map();
+  const grp = (dpt, gondola) => {
+    const k = norm(dpt) + '|' + norm(gondola);
+    if (!groups.has(k)) groups.set(k, { dpt, gondola, shelves: new Map() });
+    return groups.get(k);
+  };
+  const shelf = (g, name) => {
+    const k = norm(name);
+    if (!g.shelves.has(k)) g.shelves.set(k, { shelf: name, sheets: [], planned: false });
+    return g.shelves.get(k);
+  };
+  let unreadable = 0;
+  for (const r of rows) {
+    if (r.decryptError) { unreadable++; continue; }
+    shelf(grp(r.dpt, r.gondola), r.shelf).sheets.push(r);
+  }
+  if (plan) for (const p of plan.rows) shelf(grp(p.dpt, p.gondola), p.shelf).planned = true;
+  const list = [...groups.values()].map((g) => {
+    const shelves = [...g.shelves.values()].sort((a, b) => jaCmp(a.shelf, b.shelf));
+    const sheets = shelves.flatMap((s) => s.sheets);
+    return {
+      ...g, shelves,
+      recv: sheets.length,
+      un: sheets.filter((r) => r.status !== 'printed').length,
+      pr: sheets.filter((r) => r.status === 'printed').length,
+      planned: shelves.filter((s) => s.planned).length,
+      missing: shelves.filter((s) => s.planned && !s.sheets.length).length,
+    };
+  }).sort((a, b) => jaCmp(a.dpt, b.dpt) || jaCmp(a.gondola, b.gondola));
+  return { list, unreadable };
+}
+
+function renderProgress() {
+  const { list, unreadable } = buildProgress();
+  const sum = (k, l = list) => l.reduce((a, g) => a + g[k], 0);
+  const totalMiss = plan ? sum('missing') : 0;
+  $('missCnt').style.display = totalMiss ? '' : 'none';
+  $('missCnt').textContent = totalMiss;
+  if (!progOn) return;
+  document.querySelectorAll('#progTable .pcol').forEach((th) => (th.style.display = plan ? '' : 'none'));
+  $('planClear').style.display = plan ? '' : 'none';
+  $('planBtn').textContent = plan ? '予定を読み直す' : '予定の棚一覧を読み込む';
+  const [, mm, dd] = $('day').value.split('-');
+  $('progInfo').innerHTML = `<b>${+mm}/${+dd} 受信 ${sum('recv')}件</b>（未印刷 ${sum('un')}・印刷済 ${sum('pr')}）` +
+    (plan ? `<br>予定 <b>${sum('planned')}棚</b>中 未着 <b style="color:${totalMiss ? 'var(--red)' : 'inherit'}">${totalMiss}棚</b>（${esc(plan.name)}）` : '<br>予定の棚一覧を読み込むと、未着の棚が赤で表示されます') +
+    (unreadable ? `<br><span style="color:var(--red)">🔒 読めないデータ ${unreadable}件は集計に入っていません</span>` : '');
+  const num = (v, cls = '') => `<td class="n ${cls} ${v ? '' : 'zero'}">${v}</td>`;
+  const pcols = (g) => (plan ? num(g.planned) + num(g.missing, g.missing ? 'miss' : '') : '');
+  const chip = (s) => {
+    const label = esc(s.shelf === '' ? '（なし）' : s.shelf);
+    if (!s.sheets.length) return `<span class="chip missing" title="予定にあるが未着">${label}</span>`;
+    const un = s.sheets.filter((r) => r.status !== 'printed');
+    const pick = (un[0] || s.sheets[0]);
+    const extra = plan && !s.planned ? ' extra' : '';
+    const tip = `${s.sheets.length}件（未印刷 ${un.length}）` + (extra ? '・予定外' : '');
+    return `<button class="chip ${un.length ? 'unprinted' : 'printed'}${extra}" data-id="${esc(pick.id)}" title="${tip}">${label}${s.sheets.length > 1 ? `<sup>×${s.sheets.length}</sup>` : ''}</button>`;
+  };
+  let html = '';
+  const dpts = [];
+  for (const g of list) { const k = norm(g.dpt); if (!dpts.length || dpts[dpts.length - 1].k !== k) dpts.push({ k, dpt: g.dpt, gs: [] }); dpts[dpts.length - 1].gs.push(g); }
+  for (const d of dpts) {
+    const t = { recv: sum('recv', d.gs), un: sum('un', d.gs), pr: sum('pr', d.gs), planned: sum('planned', d.gs), missing: sum('missing', d.gs) };
+    html += `<tr class="dpt"><td>${esc(d.dpt || '（なし）')}</td><td>計 ${d.gs.length}ゴンドラ</td>${num(t.recv)}${num(t.un)}${num(t.pr)}${pcols(t)}<td></td></tr>`;
+    for (const g of d.gs) {
+      html += `<tr class="g ${g.missing ? 'has-miss' : ''}"><td></td><td>${esc(g.gondola || '（なし）')}</td>${num(g.recv)}${num(g.un)}${num(g.pr)}${pcols(g)}<td class="shelves"><div class="chips">${g.shelves.map(chip).join('')}</div></td></tr>`;
+    }
+  }
+  $('progList').innerHTML = html || `<tr><td colspan="${plan ? 8 : 6}" style="color:#888;padding:20px">この日の受信はまだありません</td></tr>`;
+}
+
+// 棚をクリック → 受信一覧に切り替えてその棚を選ぶ（絞り込みで隠れていたら「すべて」にする）
+$('progList').addEventListener('click', (e) => {
+  const b = e.target.closest('.chip[data-id]'); if (!b) return;
+  const id = b.dataset.id;
+  if (!visibleRows().some((r) => r.id === id)) { $('q').value = ''; $('fExp').checked = false; $('fStatus').value = 'all'; }
+  setTab(false); select(id);
+  document.querySelector(`#list tr[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' });
+});
+
+// 予定の棚一覧（Excel/CSV）を読む：見出し行に「DPT」「ゴンドラ」「棚（または箱）」がある列を使う。
+// 見出しが無ければ左から3列を DPT・ゴンドラ・棚 とみなす
+const libCache = {};
+function loadLib(url) {
+  return libCache[url] ||= new Promise((resolve, reject) => {
+    const sc = document.createElement('script'); sc.src = url; sc.onload = resolve;
+    sc.onerror = () => { delete libCache[url]; reject(new Error('部品を読み込めません')); };
+    document.head.appendChild(sc);
+  });
+}
+async function readPlan(file) {
+  await loadLib('./lib/xlsx.full.min.js');
+  let wb;
+  if (/\.csv$/i.test(file.name)) {
+    // CSV は UTF-8 か Shift_JIS（Excelで保存したもの）を自動判別
+    const buf = await file.arrayBuffer();
+    let text;
+    try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch (e) { text = new TextDecoder('shift_jis').decode(buf); }
+    wb = XLSX.read(text.replace(/^\uFEFF/, ''), { type: 'string', raw: true });
+  } else {
+    wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+  }
+  const find = (row, re) => row.findIndex((c) => re.test(String(c ?? '').normalize('NFKC').replace(/\s/g, '')));
+  let table = null, cols = null, start = 0;
+  for (const name of wb.SheetNames) {
+    const aoa = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: false, defval: '' });
+    for (let i = 0; i < Math.min(aoa.length, 10); i++) {
+      const c = [find(aoa[i], /^DPT/i), find(aoa[i], /^(ゴンドラ|GONDOLA)/i), find(aoa[i], /^(棚|箱)/)];
+      if (c.every((x) => x >= 0)) { table = aoa; cols = c; start = i + 1; break; }
+    }
+    if (table) break;
+  }
+  if (!table) { table = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: false, defval: '' }); cols = [0, 1, 2]; start = 0; }
+  const seen = new Set(), out = [];
+  for (const row of table.slice(start)) {
+    const [dpt, gondola, shelf] = cols.map((i) => String(row[i] ?? '').trim());
+    if (!gondola && !shelf) continue;
+    const k = [dpt, gondola, shelf].map(norm).join('|');
+    if (seen.has(k)) continue;
+    seen.add(k); out.push({ dpt, gondola, shelf });
+    if (out.length > 20000) throw new Error('行数が多すぎます（2万棚まで）');
+  }
+  if (!out.length) throw new Error('DPT・ゴンドラ・棚の列が見つかりません');
+  return out;
+}
+$('planBtn').onclick = () => $('planFile').click();
+$('planFile').onchange = async () => {
+  const f = $('planFile').files[0]; if (!f) return;
+  try {
+    const list = await readPlan(f);
+    plan = { name: f.name, loadedAt: Date.now(), rows: list };
+    try { localStorage.setItem(PLAN_KEY, JSON.stringify(plan)); } catch (e) { toast('予定は読み込みましたが、このPCに保存できませんでした（再読込で消えます）'); }
+    toast(`予定の棚一覧を読み込みました（${list.length}棚）`);
+  } catch (e) { toast('読み込めませんでした：' + e.message); }
+  finally { $('planFile').value = ''; renderProgress(); }
+};
+$('planClear').onclick = () => {
+  plan = null;
+  try { localStorage.removeItem(PLAN_KEY); } catch (e) {}
+  toast('予定を外しました'); renderProgress();
 };
 
 function setConn(ok, msg) {
