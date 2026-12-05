@@ -42,7 +42,7 @@
   <table id="envTable"><tr><th style="width:38%">項目</th><th>結果</th></tr></table>
 
   <h2>2. 通信先への接続</h2>
-  <p class="note">「OK」は通信先から応答があったことを示します。社内プロキシの遮断ページが応答してもOKになる場合があるため、★の項目では実際にファイルを読み込めたかまで確認しています。</p>
+  <p class="note">★は本番で必須の項目です。「OK」は通信先から応答があったことを示します（社内プロキシの遮断ページが応答してもOKになる場合があるため、部品は実際に読み込めたかまで確認しています）。このページ自体が開けた時点で、アプリの公開先（github.io）には接続できています。</p>
   <table id="netTable"><tr><th style="width:38%">通信先</th><th style="width:14%">結果</th><th>詳細</th></tr></table>
 
   <h2>3. 印刷倍率チェック</h2>
@@ -80,17 +80,15 @@
 
 const NET_TARGETS = [
   // [表示名, URL, 種類, 読込後に確認するグローバル変数]
-  // 外部ライブラリは lib/ に同梱済み（外部CDNは使わない）。同じ場所から読めるかを確認
-  ['同梱ライブラリ Firebase SDK (lib/firebase.js)', './lib/firebase.js', 'fetch'],
-  ['★同梱ライブラリ jsPDF (lib/)', './lib/jspdf.umd.min.js', 'script', 'jspdf'],
-  ['★同梱ライブラリ SheetJS (lib/)', './lib/xlsx.full.min.js', 'script', 'XLSX'],
-  ['Firestore本体 (firestore.googleapis.com)', 'https://firestore.googleapis.com/', 'fetch'],
-  ['Storage (firebasestorage.googleapis.com)', 'https://firebasestorage.googleapis.com/', 'fetch'],
-  ['認証 (identitytoolkit.googleapis.com)', 'https://identitytoolkit.googleapis.com/', 'fetch'],
-  ['認証トークン (securetoken.googleapis.com)', 'https://securetoken.googleapis.com/', 'fetch'],
-  ['ホスティング GitHub Pages (github.io)', 'https://octocat.github.io/Spoon-Knife/', 'fetch'],
-  ['ホスティング Cloudflare Pages (pages.dev)', 'https://developers.cloudflare.com/', 'fetch'],
-  ['代替案 Google Apps Script (script.google.com)', 'https://script.google.com/', 'fetch'],
+  // ★＝本番で必須。部品（jsPDF・SheetJS・Firebase SDK）はアプリに同梱済みなので、同じサイトから読めればよい
+  ['★アプリの部品 jsPDF（同じサイト・同梱）', './lib/jspdf.umd.min.js', 'script', 'jspdf'],
+  ['★アプリの部品 SheetJS（同じサイト・同梱）', './lib/xlsx.full.min.js', 'script', 'XLSX'],
+  ['★Firestore本体 (firestore.googleapis.com)', 'https://firestore.googleapis.com/', 'fetch'],
+  ['★認証 (identitytoolkit.googleapis.com)', 'https://identitytoolkit.googleapis.com/', 'fetch'],
+  ['★認証トークン (securetoken.googleapis.com)', 'https://securetoken.googleapis.com/', 'fetch'],
+  ['参考：GitHub Pages (github.io)', 'https://octocat.github.io/Spoon-Knife/', 'fetch'],
+  ['参考：Cloudflare Pages (pages.dev)', 'https://developers.cloudflare.com/', 'fetch'],
+  ['参考：Google Apps Script (script.google.com)', 'https://script.google.com/', 'fetch'],
 ];
 
 const envRows = [];
