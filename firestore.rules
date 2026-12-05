@@ -4,7 +4,7 @@ rules_version = '2';
 // ・端末用・母艦用の2アカウント（メール/パスワード認証）で権限を分ける
 // ・在庫の中身（担当・場所・明細）は端末で暗号化済み。平文で置けるのは
 //   棚ID・端末ID・暗号データ・状態・受信日時・削除予定日時(expireAt)だけ（それ以外の項目は拒否）
-// ・expireAt は Firestore の TTL ポリシーで使う（受信から約45日で自動削除。README参照）
+// ・expireAt は Firestore の TTL ポリシーで使う（受信から約25日で自動削除。README参照）
 // ・母艦の印刷状態更新では expireAt は変えられない（status/printedAt/printCount のみ）
 // ※メールアドレスは Firebase コンソールで作成したものに置き換える
 service cloud.firestore {
@@ -30,12 +30,12 @@ service cloud.firestore {
         && e.ct is string && e.ct.size() > 0 && e.ct.size() <= 900000;
     }
 
-    // 自動削除の予定日時（TTL ポリシーの対象項目）。端末が「送信時刻＋45日」を入れて送る。
-    // 端末の時計ずれを見込んで、受信時刻の40〜50日後の範囲なら受け付ける
+    // 自動削除の予定日時（TTL ポリシーの対象項目）。端末が「送信時刻＋25日」を入れて送る。
+    // 端末の時計ずれを見込んで、受信時刻の20〜30日後の範囲なら受け付ける
     function validExpireAt(t) {
       return t is timestamp
-        && t > request.time + duration.value(40, 'd')
-        && t < request.time + duration.value(50, 'd');
+        && t > request.time + duration.value(20, 'd')
+        && t < request.time + duration.value(30, 'd');
     }
 
     // 端末から届く棚データの形をチェック
