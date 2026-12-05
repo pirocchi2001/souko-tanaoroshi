@@ -3,7 +3,9 @@ rules_version = '2';
 // 倉庫棚卸しシステム Firestore セキュリティルール（暗号化版 schemaVersion 2）
 // ・端末用・母艦用の2アカウント（メール/パスワード認証）で権限を分ける
 // ・在庫の中身（担当・場所・明細）は端末で暗号化済み。平文で置けるのは
-//   棚ID・端末ID・暗号データ・状態・受信日時だけ（それ以外の項目は拒否）
+//   棚ID・端末ID・暗号データ・状態・受信日時・削除予定日時(expireAt)だけ（それ以外の項目は拒否）
+// ・expireAt は Firestore の TTL ポリシーで使う（受信から約45日で自動削除。README参照）
+// ・母艦の印刷状態更新では expireAt は変えられない（status/printedAt/printCount のみ）
 // ※メールアドレスは Firebase コンソールで作成したものに置き換える
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -28,16 +30,25 @@ service cloud.firestore {
         && e.ct is string && e.ct.size() > 0 && e.ct.size() <= 900000;
     }
 
+    // 自動削除の予定日時（TTL ポリシーの対象項目）。端末が「送信時刻＋45日」を入れて送る。
+    // 端末の時計ずれを見込んで、受信時刻の40〜50日後の範囲なら受け付ける
+    function validExpireAt(t) {
+      return t is timestamp
+        && t > request.time + duration.value(40, 'd')
+        && t < request.time + duration.value(50, 'd');
+    }
+
     // 端末から届く棚データの形をチェック
     function validSheet(d, sheetId) {
-      return d.keys().hasOnly(['schemaVersion', 'sheetId', 'deviceId', 'enc', 'status', 'receivedAt'])
-        && d.keys().hasAll(['schemaVersion', 'sheetId', 'deviceId', 'enc', 'status', 'receivedAt'])
+      return d.keys().hasOnly(['schemaVersion', 'sheetId', 'deviceId', 'enc', 'status', 'receivedAt', 'expireAt'])
+        && d.keys().hasAll(['schemaVersion', 'sheetId', 'deviceId', 'enc', 'status', 'receivedAt', 'expireAt'])
         && d.schemaVersion == 2
         && d.sheetId == sheetId
         && d.deviceId is string && d.deviceId.size() <= 64
         && validEnc(d.enc)
         && d.status == 'unprinted'
-        && d.receivedAt == request.time;
+        && d.receivedAt == request.time
+        && validExpireAt(d.expireAt);
     }
 
     match /sheets/{sheetId} {

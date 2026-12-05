@@ -18,6 +18,8 @@ import { loadSavedKey, encryptJSON } from './crypto.js';
 const SCHEMA_VERSION = 1;
 const SEND_TIMEOUT_MS = 15000;
 const KEEP_SENT_DAYS = 7;
+// クラウド上の棚データは受信から45日で自動削除（Firestore の TTL ポリシーが expireAt を見て消す）
+export const CLOUD_KEEP_DAYS = 45;
 
 const app = initializeApp(FIREBASE_CONFIG);
 // SDK側の永続キューは使わず、自前の outbox で管理（二重管理を避ける）
@@ -72,12 +74,17 @@ export async function listOutbox() {
 }
 
 // ---- 送信方式（差し替え可能） ----
-// クラウドに置く形：中身（担当・場所・明細）はすべて暗号化。平文は棚ID・端末ID・状態・受信日時だけ
+// クラウドに置く形：中身（担当・場所・明細）はすべて暗号化。平文は棚ID・端末ID・状態・受信日時・削除予定日時だけ
+// expireAt は送信のたびに「今から45日後」で作り直す（再送すれば期限も延びる）。
+// サーバー側（firestore.rules）で「受信時刻の40〜50日後」に収まっているかを検査する
 export async function buildPayload(sheet) {
   const k = await loadSavedKey();
   if (!k) throw Object.assign(new Error('暗号キーが未設定です（設定画面で入力してください）'), { code: 'need-key' });
   const { sheetId, deviceId, schemaVersion, ...secret } = sheet;
-  return { schemaVersion: 2, sheetId, deviceId, enc: await encryptJSON(k, secret, sheetId), status: 'unprinted' };
+  return {
+    schemaVersion: 2, sheetId, deviceId, enc: await encryptJSON(k, secret, sheetId), status: 'unprinted',
+    expireAt: Timestamp.fromMillis(Date.now() + CLOUD_KEEP_DAYS * 86400000),
+  };
 }
 
 const FirestoreSender = {
