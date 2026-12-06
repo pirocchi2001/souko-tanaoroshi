@@ -103,6 +103,18 @@ function drawFillBox(doc, x, y, w, h, L = LAYOUT) {
   doc.line(x, b, x + w, b); doc.line(x, b, x, b - k); doc.line(x + w, b, x + w, b - k); // 下：└─┘
 }
 
+// 読む順番の矢印（グレーの細線＋三角の矢じり）
+// バーコードとクワイエットゾーンには掛けず、各行の空いている側（左寄せの行は数量より右、
+// 右寄せの行は通し番号より左）にだけ描く。次に読む品目の方向へ斜め下に向ける。
+function drawArrow(doc, x1, y1, x2, y2, { gray = 110, w = 0.35, head = 1.6 } = {}) {
+  doc.setDrawColor(gray); doc.setFillColor(gray); doc.setLineWidth(w);
+  const a = Math.atan2(y2 - y1, x2 - x1);
+  const bx = x2 - head * Math.cos(a), by = y2 - head * Math.sin(a);
+  doc.line(x1, y1, bx, by);
+  const s = head * 0.55;
+  doc.triangle(x2, y2, bx + s * Math.sin(a), by - s * Math.cos(a), bx - s * Math.sin(a), by + s * Math.cos(a), 'F');
+}
+
 // 1品目の配置を計算（テスト・母艦プレビューでも使う）
 export function itemGeometry(indexOnPage, L = LAYOUT) {
   const col = Math.floor(indexOnPage / L.rows);
@@ -150,7 +162,7 @@ export function buildSheetPdf(sheet, { jsPDF, createCanvas, printedAt = new Date
       putFit(doc, ti(String(v || '-'), { px: 40, bold: true }), x, y0 + 6.2, 7.5, slotW - 2);
     });
     const rx = L.marginX + 2 + 4 * slotW + 2; // 右側の情報欄（x=110mm〜）
-    putFit(doc, ti('読んだら左の目印の間に上から下まで線を引く', { px: 26, color: '#000', bold: true }), rx, y0 + 1.6, 3.6, L.pageW - L.marginX - rx - 2);
+    putFit(doc, ti('矢印の順に読む。読んだら左の目印の間に縦線を引く', { px: 26, color: '#000', bold: true }), rx, y0 + 1.6, 3.6, L.pageW - L.marginX - rx - 2);
     const sum = `${h.itemCount}品目` + (h.expiredCount ? `／期限切 ${h.expiredCount}` : '');
     putText(doc, ti(sum, { px: 30 }), rx, y0 + 8.4, 4.5);
     // 日時・ページは枠の右端に揃える（文字幅から逆算して、はみ出さない）
@@ -184,7 +196,27 @@ export function buildSheetPdf(sheet, { jsPDF, createCanvas, printedAt = new Date
       // 数量の下：期限切れなら黒地白抜きラベル、通常は小さく「QTY」
       if (it.expired) putText(doc, expImg, qx - 0.3, g.barY + 7.4, 3.2);
       else { doc.setFont('helvetica', 'normal'); doc.setFontSize(6); doc.setTextColor(90); doc.text('QTY', qx, g.barY + 9.6); }
+
+      // 次に読む品目への矢印（同じ列の次の行がある時だけ）
+      if (g.row < L.rows - 1 && i + 1 < items.length) {
+        if (g.shift === 0) drawArrow(doc, g.colX + 63, g.rowY + 3.5, g.colX + 82, g.rowY + 11.5);  // 左寄せ → 右下の品目へ ↘
+        else drawArrow(doc, g.colX + 29, g.rowY + 3.5, g.colX + 10, g.rowY + 11.5);               // 右寄せ → 左下の品目へ ↙
+      }
     });
+
+    // 列の終わり・ページの終わりの案内（最終行の下の余白）
+    const colEnd = (col) => {
+      const last = Math.min(items.length, (col + 1) * L.rows) - 1;   // この列の最後の品目
+      if (last < col * L.rows) return;
+      const guideY = L.rowsTop + (last - col * L.rows + 1) * L.rowPitch + 0.8;   // 最後の品目のすぐ下（満杯なら287.8mm）
+      const x = L.marginX + col * (L.colW + L.colGap);
+      let t;
+      if (last + 1 < items.length) t = '▲ 右の列の上（' + (p * perPage + last + 2) + '番）へ続く';
+      else if (p + 1 < pages) t = '▶ 次の頁へ続く';
+      else t = '■ おわり（' + sheet.items.length + '品目）';
+      putText(doc, ti(t, { px: 30, color: '#444', bold: true }), x, guideY, 4.2);
+    };
+    colEnd(0); colEnd(1);
 
     // 行の区切り（薄いグレーの点線は読取に影響しにくいが、念のためバー範囲を避けて列の外側だけに引く）
     doc.setDrawColor(200); doc.setLineWidth(0.1);
