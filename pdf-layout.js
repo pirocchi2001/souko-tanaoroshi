@@ -103,9 +103,8 @@ function drawFillBox(doc, x, y, w, h, L = LAYOUT) {
   doc.line(x, b, x + w, b); doc.line(x, b, x, b - k); doc.line(x + w, b, x + w, b - k); // 下：└─┘
 }
 
-// 読む順番の矢印（グレーの細線＋三角の矢じり）
-// バーコードとクワイエットゾーンには掛けず、各行の空いている側（左寄せの行は数量より右、
-// 右寄せの行は通し番号より左）にだけ描く。次に読む品目の方向へ斜め下に向ける。
+// 矢印（グレーの線＋三角の矢じり）。列の左に「上から下へ」の向きで描く
+// バーコードとクワイエットゾーンには掛けない位置（列の左端より3mm外側）に置く。
 function drawArrow(doc, x1, y1, x2, y2, { gray = 110, w = 0.35, head = 1.6 } = {}) {
   doc.setDrawColor(gray); doc.setFillColor(gray); doc.setLineWidth(w);
   const a = Math.atan2(y2 - y1, x2 - x1);
@@ -162,7 +161,7 @@ export function buildSheetPdf(sheet, { jsPDF, createCanvas, printedAt = new Date
       putFit(doc, ti(String(v || '-'), { px: 40, bold: true }), x, y0 + 6.2, 7.5, slotW - 2);
     });
     const rx = L.marginX + 2 + 4 * slotW + 2; // 右側の情報欄（x=110mm〜）
-    putFit(doc, ti('矢印の順に読む。読んだら左の目印の間に縦線を引く', { px: 26, color: '#000', bold: true }), rx, y0 + 1.6, 3.6, L.pageW - L.marginX - rx - 2);
+    putFit(doc, ti('番号順に読む（左の列→右の列）。読んだら左の目印に縦線', { px: 26, color: '#000', bold: true }), rx, y0 + 1.6, 3.6, L.pageW - L.marginX - rx - 2);
     const sum = `${h.itemCount}品目` + (h.expiredCount ? `／期限切 ${h.expiredCount}` : '');
     putText(doc, ti(sum, { px: 30 }), rx, y0 + 8.4, 4.5);
     // 日時・ページは枠の右端に揃える（文字幅から逆算して、はみ出さない）
@@ -176,9 +175,9 @@ export function buildSheetPdf(sheet, { jsPDF, createCanvas, printedAt = new Date
       const g = itemGeometry(i, L);
       const no = p * perPage + i + 1;
 
-      // 通し番号
-      doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(120);
-      doc.text(String(no), g.colX + g.shift, g.barY + 3);
+      // 読む順番の番号：黒の太字。右端をクワイエットゾーンの0.7mm手前に揃える（3桁でも食い込まない）
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(0);
+      doc.text(String(no), g.colX + g.shift + 4.3, g.barY + L.barH / 2 + 1.4, { align: 'right' });
 
       // 塗りつぶし枠：バーのすぐ左（クワイエットゾーン内）に縦長。上下はバーより1mmずつ長い
       const boxH = L.barH + L.fillBoxOver * 2;
@@ -197,14 +196,17 @@ export function buildSheetPdf(sheet, { jsPDF, createCanvas, printedAt = new Date
       if (it.expired) putText(doc, expImg, qx - 0.3, g.barY + 7.4, 3.2);
       else { doc.setFont('helvetica', 'normal'); doc.setFontSize(6); doc.setTextColor(90); doc.text('QTY', qx, g.barY + 9.6); }
 
-      // 次に読む品目への矢印（同じ列の次の行がある時だけ）
-      if (g.row < L.rows - 1 && i + 1 < items.length) {
-        if (g.shift === 0) drawArrow(doc, g.colX + 63, g.rowY + 3.5, g.colX + 82, g.rowY + 11.5);  // 左寄せ → 右下の品目へ ↘
-        else drawArrow(doc, g.colX + 29, g.rowY + 3.5, g.colX + 10, g.rowY + 11.5);               // 右寄せ → 左下の品目へ ↙
-      }
     });
 
     // 列の終わり・ページの終わりの案内（最終行の下の余白）
+    // 列の左に「上から下へ」の太い矢印（グレー）。品目がある行の範囲だけ
+    for (let col = 0; col < L.cols; col++) {
+      const n = Math.min(L.rows, items.length - col * L.rows);
+      if (n <= 0) continue;
+      const ax = L.marginX + col * (L.colW + L.colGap) - 3;
+      drawArrow(doc, ax, L.rowsTop + 1, ax, L.rowsTop + n * L.rowPitch - 1, { gray: 120, w: 0.7, head: 3 });
+    }
+
     const colEnd = (col) => {
       const last = Math.min(items.length, (col + 1) * L.rows) - 1;   // この列の最後の品目
       if (last < col * L.rows) return;
