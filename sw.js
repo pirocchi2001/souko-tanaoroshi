@@ -4,7 +4,7 @@
 // ・Firestore など通信APIは素通し（キャッシュしない）
 // ・新しい版は「作業の区切り」で画面側から適用する（作業途中に勝手に切り替えない）
 
-const VERSION = 'v1.6.3'; // 公開のたびに変える
+const VERSION = 'v1.7.0'; // 公開のたびに変える
 const CACHE = 'tanaoroshi-' + VERSION;
 
 const APP_FILES = [
@@ -25,6 +25,9 @@ const APP_FILES = [
   './scanner.js',
   './feedback.js',
   './import.js',
+  './master-sync.js',
+  './clock.js',
+  './setup-qr.js',
   './lib/barcode-detector.js',
   './lib/zxing_reader.wasm',
   './lib/firebase.js',
