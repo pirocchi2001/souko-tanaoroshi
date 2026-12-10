@@ -107,13 +107,13 @@
   </div>
   <div class="pad" style="padding-top:0">
     <label>担当者番号（必須）</label>
-    <input id="fStaff" inputmode="numeric" maxlength="20" autocomplete="off">
+    <input id="fStaff" data-num inputmode="numeric" maxlength="20" autocomplete="off">
     <div class="row">
-      <div><label>DPT</label><input id="fDpt" inputmode="numeric" maxlength="20" autocomplete="off"></div>
-      <div><label>ゴンドラNo</label><input id="fGondola" maxlength="20" autocomplete="off"></div>
+      <div><label>DPT</label><input id="fDpt" data-num inputmode="numeric" maxlength="20" autocomplete="off"></div>
+      <div><label>ゴンドラNo</label><input id="fGondola" data-num inputmode="numeric" maxlength="20" autocomplete="off"></div>
     </div>
     <label>棚No・箱No</label>
-    <input id="fShelf" maxlength="20" autocomplete="off">
+    <input id="fShelf" data-num inputmode="numeric" maxlength="20" autocomplete="off">
     <div style="height:16px"></div>
     <button class="primary big" id="startBtn" disabled>作業開始</button>
     <div class="muted" id="startHint" style="margin-top:8px;text-align:center"></div>
@@ -178,8 +178,8 @@
     <h2>端末ログイン</h2>
     <div id="loginState" class="muted"></div>
     <form id="loginForm">
-      <label>メールアドレス</label><input id="lEmail" type="email" autocomplete="username">
-      <label>パスワード</label><input id="lPass" type="password" autocomplete="current-password">
+      <label>メールアドレス</label><input id="lEmail" type="email" autocomplete="off">
+      <label>パスワード</label><input id="lPass" type="text" data-secret autocomplete="off">
       <div style="height:10px"></div><button class="primary" style="width:100%">ログイン</button>
     </form>
     <button id="logoutBtn" class="danger" style="width:100%;display:none;margin-top:8px">ログアウト</button>
@@ -188,8 +188,8 @@
     <h2>暗号キー（合言葉）</h2>
     <div class="muted">在庫データは端末で暗号化してから送ります。母艦にも同じ合言葉を入れてください。<b>忘れると送ったデータが誰にも読めなくなります。</b></div>
     <div id="keyState" class="muted" style="margin-top:8px"></div>
-    <label>合言葉（8文字以上）</label><input id="kPass" type="password" autocomplete="off">
-    <label>もう一度</label><input id="kPass2" type="password" autocomplete="off">
+    <label>合言葉（8文字以上）</label><input id="kPass" type="text" data-secret autocomplete="off">
+    <label>もう一度</label><input id="kPass2" type="text" data-secret autocomplete="off">
     <div style="height:10px"></div><button class="primary" id="kSave" style="width:100%">この合言葉を設定</button>
   </div>
   <div class="card">
@@ -231,7 +231,7 @@
 <!-- JAN手入力 -->
 <div class="modal" id="m-manual"><div class="sheet">
   <h3>JANを手入力</h3>
-  <input id="manJan" inputmode="numeric" maxlength="13" placeholder="13桁" autocomplete="off">
+  <input id="manJan" data-num inputmode="numeric" maxlength="13" placeholder="13桁" autocomplete="off">
   <div class="muted" id="manErr" style="color:var(--red);min-height:20px;margin-top:6px"></div>
   <div class="row"><button id="manCancel">やめる</button><button class="primary" id="manOk">次へ（数量入力）</button></div>
 </div></div>
@@ -239,8 +239,8 @@
 <!-- 訂正 -->
 <div class="modal" id="m-edit"><div class="sheet">
   <h3>訂正</h3>
-  <label>JANコード（13桁）</label><input id="eJan" inputmode="numeric" maxlength="13" autocomplete="off">
-  <label>数量</label><input id="eQty" inputmode="numeric" maxlength="4" autocomplete="off">
+  <label>JANコード（13桁）</label><input id="eJan" data-num inputmode="numeric" maxlength="13" autocomplete="off">
+  <label>数量</label><input id="eQty" data-num inputmode="numeric" maxlength="4" autocomplete="off">
   <div class="muted" id="eErr" style="color:var(--red);min-height:20px;margin-top:6px"></div>
   <div class="row"><button class="danger" id="eDel">この行を削除</button><button id="eCancel">閉じる</button><button class="primary" id="eSave">保存</button></div>
 </div></div>
@@ -248,12 +248,12 @@
 <!-- ヘッダー修正 -->
 <div class="modal" id="m-header"><div class="sheet">
   <h3>担当・場所の修正</h3>
-  <label>担当者番号（必須）</label><input id="xStaff" inputmode="numeric" maxlength="20">
+  <label>担当者番号（必須）</label><input id="xStaff" data-num inputmode="numeric" maxlength="20">
   <div class="row">
-    <div><label>DPT</label><input id="xDpt" inputmode="numeric" maxlength="20"></div>
-    <div><label>ゴンドラNo</label><input id="xGondola" maxlength="20"></div>
+    <div><label>DPT</label><input id="xDpt" data-num inputmode="numeric" maxlength="20"></div>
+    <div><label>ゴンドラNo</label><input id="xGondola" data-num inputmode="numeric" maxlength="20"></div>
   </div>
-  <label>棚No・箱No</label><input id="xShelf" maxlength="20">
+  <label>棚No・箱No</label><input id="xShelf" data-num inputmode="numeric" maxlength="20">
   <div class="muted" id="xErr" style="color:var(--red);min-height:20px;margin-top:6px"></div>
   <div class="row"><button id="xCancel">閉じる</button><button class="primary" id="xSave">保存</button></div>
   <div style="height:18px"></div>

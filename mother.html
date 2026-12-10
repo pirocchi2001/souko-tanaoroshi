@@ -132,6 +132,52 @@
   #suCount{text-align:center;font-size:15px;font-weight:700;margin:4px 0 8px}
   #toast{position:fixed;left:50%;bottom:30px;transform:translateX(-50%);background:var(--ink);color:white;padding:12px 20px;border-radius:8px;font-size:15px;opacity:0;transition:opacity .3s;pointer-events:none;max-width:90%}
   #toast.show{opacity:.96}
+  /* ウインドウを狭めても崩れないように：文字とボタンを縮め、入りきらなければ折り返す */
+  .head-inner{flex-wrap:wrap;row-gap:10px}
+  .head-right{margin-left:auto;min-width:0;max-width:100%}
+  .tools{min-width:0}
+  .tools .row1,.tools .row2{flex-wrap:wrap;justify-content:flex-end}
+  .tools button{white-space:nowrap;font-size:clamp(11px,1.15vw,14px);padding:clamp(5px,.65vw,8px) clamp(7px,1.1vw,14px)}
+  #who{overflow-wrap:anywhere}
+  @media (max-width:1200px){
+    .head-inner{padding:10px 14px 15px}
+    .brand{gap:12px}
+    .logo,.divider{height:32px}
+    header h1{font-size:18px}
+    header p{display:none}
+    .head-right{gap:10px}
+    .qr img{width:54px;height:54px}
+    .qr span{display:none}
+    main{padding:12px 14px;gap:12px}
+    #left{min-width:0}
+  }
+  @media (max-width:700px){
+    .divider,.logo{display:none}
+    .qr{display:none}
+  }
+  /* ウインドウを狭めても崩れないように：文字とボタンを縮め、入りきらなければ折り返す */
+  .head-inner{flex-wrap:wrap;row-gap:10px}
+  .head-right{margin-left:auto;min-width:0;max-width:100%}
+  .tools{min-width:0}
+  .tools .row1,.tools .row2{flex-wrap:wrap;justify-content:flex-end}
+  .tools button{white-space:nowrap;font-size:clamp(11px,1.15vw,14px);padding:clamp(5px,.65vw,8px) clamp(7px,1.1vw,14px)}
+  #who{overflow-wrap:anywhere}
+  @media (max-width:1200px){
+    .head-inner{padding:10px 14px 15px}
+    .brand{gap:12px}
+    .logo,.divider{height:32px}
+    header h1{font-size:18px}
+    header p{display:none}
+    .head-right{gap:10px}
+    .qr img{width:54px;height:54px}
+    .qr span{display:none}
+    main{padding:12px 14px;gap:12px}
+    #left{min-width:0}
+  }
+  @media (max-width:700px){
+    .divider,.logo{display:none}
+    .qr{display:none}
+  }
 </style>
 </head>
 <body>

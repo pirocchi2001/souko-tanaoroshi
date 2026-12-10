@@ -28,6 +28,12 @@ const LIBS = {
 function show(name) {
   document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('on', s.id === 's-' + name));
   if (name !== 'work') S.stopScanner();
+  // パスワード欄があると、他の画面の入力中にもブラウザがログイン欄と勘違いして保存パスワードを出すため、
+  // 設定画面を開いている間だけ password にする（離れたら入力値も消す）
+  document.querySelectorAll('input[data-secret]').forEach((el) => {
+    if (name !== 'settings') el.value = '';
+    el.type = name === 'settings' ? 'password' : 'text';
+  });
   current = name;
 }
 let current = '';
@@ -59,18 +65,30 @@ function loadScript(url) {
 
 function fmtDate(ts) { return ts ? new Date(ts).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''; }
 
+// ---------- 数字の欄：全角は半角にし、数字以外は入れない ----------
+// 変換中（IME）は触らず、確定した時にそろえる。メールアドレスの自動入力は空にする
+const toDigits = (v) => { const s = String(v ?? '').normalize('NFKC'); return s.includes('@') ? '' : s.replace(/[^0-9]/g, ''); };
+function fixDigits(e) {
+  const el = e.target;
+  if (!el.matches?.('input[data-num]') || e.isComposing) return;
+  const v = toDigits(el.value);
+  if (v !== el.value) el.value = v;
+}
+document.addEventListener('input', fixDigits, true);
+document.addEventListener('compositionend', fixDigits, true);
+
 // ---------- 作業開始画面 ----------
 async function renderStart() {
   const info = await getMasterInfo();
   if (info.empty) {
-    $('masterInfo').innerHTML = '<b style="color:var(--red)">未読込です。</b>Wi-Fi圏内で「設定」→ 初期設定（QR）を行うと、母艦から自動で受け取ります。';
+    $('masterInfo').innerHTML = '<b style="color:var(--red)">未読込です。</b>Wi-Fi圏内で母艦の初期設定QRを読み取ると、自動で受け取ります。';
   } else {
     $('masterInfo').innerHTML = `${info.count.toLocaleString()}件（${esc(info.fileName)}）<br>${info.source === 'cloud' ? `母艦から受信：${fmtDate(info.loadedAt)}（配信 ${fmtDate(info.publishedAt)}）` : `ファイルから読込：${fmtDate(info.loadedAt)}`}` +
       (info.stale ? `<br><b style="color:#b06000">${info.ageDays}日前のリストです。最新か確認してください。</b>` : '');
   }
   const last = await W.getLastHeader();
   for (const [id, k] of [['fStaff', 'staffNo'], ['fDpt', 'dpt'], ['fGondola', 'gondola'], ['fShelf', 'shelf']]) {
-    if (!$(id).value) $(id).value = last[k] || '';
+    if (!$(id).value) $(id).value = toDigits(last[k]);
   }
   masterReady = !info.empty;
   updateStartBtn();
@@ -234,7 +252,7 @@ $('eDel').onclick = async () => {
 // ---------- ヘッダー修正・破棄 ----------
 $('hEdit').onclick = () => {
   const h = W.getWork().header; S.pause();
-  $('xStaff').value = h.staffNo; $('xDpt').value = h.dpt; $('xGondola').value = h.gondola; $('xShelf').value = h.shelf; $('xErr').textContent = '';
+  $('xStaff').value = toDigits(h.staffNo); $('xDpt').value = toDigits(h.dpt); $('xGondola').value = toDigits(h.gondola); $('xShelf').value = toDigits(h.shelf); $('xErr').textContent = '';
   openModal('m-header');
 };
 $('xCancel').onclick = () => { closeModal('m-header'); S.resume(); };
@@ -479,6 +497,15 @@ async function checkClock() {
 }
 
 // ---------- QRで初期設定（母艦の「端末の初期設定」に出るQR） ----------
+// 未設定の端末は、作業開始画面から直接QRを読めるようにする（設定画面に入らなくてよい）
+async function showSetupPrompt() {
+  const needLogin = !DEMO && !(await loginState().catch(() => null));
+  const needKey = !(await loadSavedKey());
+  $('setupWarn')?.remove();
+  if (!needLogin && !needKey) return;
+  $('startWarn').insertAdjacentHTML('beforeend', '<div class="warn" id="setupWarn">この端末は初期設定がまだです（作業はできます。送信は設定後）。Wi-Fi圏内で、母艦の「端末の初期設定」に出るQRを読み取ってください。<button class="primary" id="startQrBtn" style="width:100%;margin-top:8px">母艦のQRを読み取る</button></div>');
+  $('startQrBtn').onclick = () => $('qrSetupBtn').click();
+}
 let qrScan = null;
 $('qrSetupBtn').onclick = async () => {
   if (!navigator.onLine && !DEMO) { toast('Wi-Fi圏内で行ってください（ログインに通信が必要です）', 3500); return; }
@@ -514,7 +541,7 @@ async function applySetup(cfg) {
     }
     await saveKeyFromPassphrase(cfg.passphrase);   // 合言葉からは鍵だけを作って保存（合言葉自体は保存しない）
     if (cfg.name) { deviceName = cfg.name; await setMeta('deviceName', deviceName); setDeviceInfo({ name: deviceName }); }
-    document.querySelectorAll('#startWarn .warn').forEach((w) => { if (/ログイン|暗号キー/.test(w.textContent)) w.remove(); });
+    await showSetupPrompt();
     toast('初期設定が完了しました', 3000);
     flush();
     await syncMaster();
@@ -569,12 +596,7 @@ renderStart = async () => { await _renderStart(); maybeShowUpdate(); };
   await loadMaster();
   setupSW();
   startAutoFlush();
-  if (!DEMO && !(await loginState().catch(() => null))) {
-    $('startWarn').insertAdjacentHTML('beforeend', '<div class="warn">端末ログインがまだです。Wi-Fi圏内で「設定」→「QRを読み取る」（母艦の初期設定QR）を行ってください（作業はできます。送信はログイン後）。</div>');
-  }
-  if (!(await loadSavedKey())) {
-    $('startWarn').insertAdjacentHTML('beforeend', '<div class="warn">暗号キーが未設定です。「設定」→「QRを読み取る」、または合言葉を入力してください（作業はできます。送信は設定後）。</div>');
-  }
+  await showSetupPrompt();
   checkClock();
   syncMaster();
   const w = await W.resumeWork();

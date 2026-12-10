@@ -111,12 +111,14 @@ const jan = (b) => { let s = 0; for (let i = 0; i < 12; i++) s += +b[i] * (i % 2
   await t.goto(BASE + 'index.html?demo');
   await t.waitForSelector('#s-start.on');
   check(/QR/.test(await t.locator('#masterInfo').innerText()), '端末：リスト未読込時はQR初期設定を案内');
-  await t.click('#toSettings');
-  await t.click('#qrSetupBtn');
+  await t.click('#startQrBtn');
   await t.waitForSelector('#m-confirm.on', { timeout: 30000 });
   const body = await t.locator('#cBody').innerText();
   check(/端末の番号：7/.test(body), '端末：模擬カメラで初期設定QRを読み取り、確認を表示');
   await t.click('#cYes');
+  await t.waitForSelector('#setupWarn', { state: 'detached', timeout: 15000 });
+  check(await t.locator('#s-start.on').count() === 1, '端末：作業開始画面から直接QRで初期設定できる');
+  await t.click('#toSettings');
   await t.waitForFunction(() => /識別子/.test(document.getElementById('keyState').textContent), null, { timeout: 15000 });
   await t.waitForFunction(() => /母艦から受信/.test(document.getElementById('mCloud').textContent), null, { timeout: 15000 });
   check(await t.inputValue('#devName') === '7', '端末：暗号キーと端末の番号を設定（パスワードは保存しない）');
@@ -128,6 +130,14 @@ const jan = (b) => { let s = 0; for (let i = 0; i < 12; i++) s += +b[i] * (i % 2
   check(/250件/.test(await t.locator('#masterInfo').innerText()) && /母艦から受信/.test(await t.locator('#masterInfo').innerText()), '端末：母艦が配信したリスト（250件）を自動で受信');
 
   // 作業：期限切れ商品の判定・直前の商品をもう一度・要確認→再送
+  await t.waitForSelector('#s-start.on');
+  await t.waitForSelector('#s-start.on');
+  check(await t.locator('input[type=password]').count() === 0, '端末：作業開始画面にパスワード欄が無い');
+  await t.fill('#fGondola', '１２-a'); await t.fill('#fShelf', '０３');
+  check(await t.inputValue('#fGondola') === '12' && await t.inputValue('#fShelf') === '03', '端末：数字の欄は全角を半角にし、数字以外を入れない');
+  await t.fill('#fStaff', 'someone@example.com');
+  check(await t.inputValue('#fStaff') === '', '端末：自動入力されたメールアドレスは担当者番号に残さない');
+  for (const id of ['fStaff', 'fDpt', 'fGondola', 'fShelf', 'xGondola', 'xShelf']) check(await t.getAttribute('#' + id, 'inputmode') === 'numeric', '端末：テンキー指定 ' + id);
   await t.fill('#fStaff', '1001'); await t.fill('#fDpt', '05'); await t.fill('#fGondola', '12'); await t.fill('#fShelf', '999');
   await t.click('#startBtn');
   await t.waitForSelector('#s-work.on');
