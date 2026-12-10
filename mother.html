@@ -106,6 +106,30 @@
   .chip.missing{background:#fde8ea;color:var(--red);border-color:#f0c4c8;cursor:default}
   .chip.extra{border-style:dashed;border-color:#9aa6b2}
   .chip sup{font-size:10px;margin-left:2px}
+  /* 端末の状況 */
+  .subhead{display:flex;align-items:center;gap:10px;padding:10px 16px 6px;font-weight:700;font-size:13.5px}
+  .subhead small{font-weight:normal;color:var(--sub);font-size:12px}
+  #devTable td,#devTable th{padding:6px 8px}
+  #devTable td.st2{white-space:normal;width:100%}
+  #devTable .dst{display:inline-block;margin:1px 0;white-space:normal}
+  #devTable tbody tr{cursor:default}
+  #devTable td.n{text-align:right;font-weight:600}
+  #devTable td.n.zero{color:#b6bec8;font-weight:normal}
+  .dst{font-size:12px;padding:2px 9px;border-radius:999px;font-weight:700;white-space:nowrap}
+  .dst.ok{background:#e7f5e4;color:#2f7a22}.dst.warn{background:#fdf3d6;color:#8a6400}.dst.bad{background:#fde8ea;color:var(--red)}
+  #devTable tr.bad td:first-child{box-shadow:4px 0 0 var(--red) inset}
+  #devTable tr.warn td:first-child{box-shadow:4px 0 0 var(--yellow) inset}
+  /* 期限切れリスト配信・初期設定QR */
+  #dlgMaster,#dlgSetup{width:min(560px,94vw)}
+  #dlgMaster label,#dlgSetup label{display:block;font-size:13px;color:var(--sub);margin-top:10px}
+  #dlgMaster select,#dlgSetup input{width:100%;margin-top:4px}
+  #dlgSetup input{padding:8px 10px;border:1px solid #c5ced8;border-radius:7px;font:inherit}
+  .now{background:#f4f7fa;border-radius:8px;padding:9px 12px;font-size:13px;line-height:1.6;margin:8px 0}
+  .msg{font-size:13px;white-space:pre-line;min-height:1.4em;margin-top:8px}
+  .msg.err{color:var(--red)}
+  .nophoto{background:var(--red);color:white;font-weight:800;font-size:18px;text-align:center;border-radius:9px;padding:10px;margin-bottom:10px}
+  #suQr{width:300px;height:300px;image-rendering:pixelated;margin:4px auto;display:block}
+  #suCount{text-align:center;font-size:15px;font-weight:700;margin:4px 0 8px}
   #toast{position:fixed;left:50%;bottom:30px;transform:translateX(-50%);background:var(--ink);color:white;padding:12px 20px;border-radius:8px;font-size:15px;opacity:0;transition:opacity .3s;pointer-events:none;max-width:90%}
   #toast.show{opacity:.96}
 </style>
@@ -124,7 +148,7 @@
     <div class="head-right">
       <div class="tools">
         <div class="row1"><label style="font-size:13px;color:var(--sub)">受信日 <input type="date" id="day"></label><span id="conn" class="conn">接続確認中</span></div>
-        <div class="row2"><span id="who"></span><button id="keyBtn" style="display:none">暗号キー</button><button id="logoutBtn" style="display:none">ログアウト</button></div>
+        <div class="row2"><span id="who"></span><button id="masterBtn" style="display:none" title="期限切れリスト（Excel/CSV）を暗号化して全端末へ配信">期限切れリスト配信</button><button id="setupBtn" style="display:none" title="端末のログインと暗号キーをQRで設定">端末の初期設定</button><button id="keyBtn" style="display:none">暗号キー</button><button id="logoutBtn" style="display:none">ログアウト</button></div>
       </div>
       <button class="qr" id="qrBtn" title="端末用のQRコードを大きく表示">
         <img id="qrImg" alt="端末用QRコード">
@@ -175,7 +199,7 @@
       </table>
     </div>
     <div class="foot">
-      <span id="counts"></span><span class="sp"></span>
+      <span id="counts"></span><span id="cleanInfo" style="font-size:12px"></span><span class="sp"></span>
       <button id="csvBtn">表示中をCSV出力</button>
     </div>
     </div>
@@ -190,6 +214,12 @@
       </div>
       <div class="legend"><span class="chip printed">印刷済</span><span class="chip unprinted">未印刷</span><span class="chip missing">未着</span><span class="chip extra" style="background:white">予定外</span><span>棚をクリックすると、その棚のPDFを表示します</span></div>
       <div class="listwrap">
+        <div class="subhead">端末の状況 <small id="devInfo"></small></div>
+        <table id="devTable">
+          <thead><tr><th>端末</th><th>状態</th><th>最終連絡</th><th title="選んだ受信日に届いた棚の数">受信</th><th>未送信</th><th>要確認</th><th>版</th></tr></thead>
+          <tbody id="devList"></tbody>
+        </table>
+        <div class="subhead">棚 <small>DPT→ゴンドラごと</small></div>
         <table id="progTable">
           <thead><tr><th>DPT</th><th>ゴンドラ</th><th>受信</th><th>未印刷</th><th>印刷済</th><th class="pcol">予定</th><th class="pcol">未着</th><th>棚</th></tr></thead>
           <tbody id="progList"></tbody>
@@ -249,11 +279,47 @@
   </ol>
   <div class="btns"><button id="qrCopy">URLをコピー</button><button class="primary" id="qrClose">閉じる</button></div>
 </dialog>
+<dialog id="dlgMaster">
+  <h3>期限切れリストの配信</h3>
+  <p style="font-size:13px;color:#555;margin:0">Excel／CSVを読み込むと、JANの一覧をこのPCで暗号化してクラウドに置きます。各端末は起動時・電波が戻った時に自動で受け取ります（LINE・メールでの配布は不要）。端末側の手動読込も引き続き使えます。</p>
+  <div class="now" id="mstNow">確認中…</div>
+  <label>ファイル（.xlsx / .xls / .csv）<input type="file" id="mstFile" accept=".xlsx,.xls,.csv"></label>
+  <div id="mstPick" style="display:none">
+    <div id="mstSheetWrap"><label>シート<select id="mstSheet"></select></label></div>
+    <label>JANの列<select id="mstCol"></select></label>
+  </div>
+  <div class="msg" id="mstMsg"></div>
+  <div class="btns"><button id="mstClose">閉じる</button><button class="primary" id="mstSend" disabled>暗号化して配信</button></div>
+</dialog>
+<dialog id="dlgSetup">
+  <h3>端末の初期設定QR</h3>
+  <div id="suForm">
+    <p style="font-size:13px;color:#555;margin:0">端末の「設定」→「QRを読み取る」で読むと、端末ログインと暗号キーの設定をまとめて行います。<b>1回に1台</b>。ここで入れた内容はこのPCにもクラウドにも保存しません。</p>
+    <label>端末用アカウントのメールアドレス<input type="text" id="suEmail" autocomplete="off" spellcheck="false" inputmode="email"></label>
+    <label>端末用アカウントのパスワード<input type="password" id="suPass" autocomplete="new-password"></label>
+    <label>合言葉（確認のため、もう一度入れてください）<input type="password" id="suKey" autocomplete="new-password"></label>
+    <label>端末の番号（任意。例：3）<input type="text" id="suName" maxlength="20" autocomplete="off"></label>
+    <div class="msg err" id="suErr"></div>
+    <div class="btns"><button id="suClose">閉じる</button><button class="primary" id="suShow">QRを表示（60秒）</button></div>
+  </div>
+  <div id="suView" style="display:none">
+    <div class="nophoto">撮影しない・画面共有しない</div>
+    <img id="suQr" alt="端末の初期設定QR">
+    <div id="suCount"></div>
+    <ol style="font-size:13px;line-height:1.7;margin:0;padding-left:22px">
+      <li>端末で「設定」→「QRを読み取る」を押し、このQRを映す</li>
+      <li>端末に「初期設定が完了しました」と出たら「消す」を押す</li>
+    </ol>
+    <div class="btns"><button class="primary" id="suWipe">消す（設定が終わった）</button></div>
+  </div>
+</dialog>
 <div id="toast"></div>
-
 <script type="module">
 import { buildSheetPdf } from './pdf-layout.js';
 import { loadSavedKey, saveKeyFromPassphrase, deriveKey, encryptJSON, decryptJSON } from './crypto.js';
+import { packMaster, readMasterMeta, MASTER_DOC, partId } from './master-sync.js';
+import { readBook, sheetNames, scanColumns, extractJans } from './import.js';
+import { encodeSetup, SETUP_SHOW_SEC } from './setup-qr.js';
 
 const $ = (id) => document.getElementById(id);
 const DEMO = new URLSearchParams(location.search).has('demo');
@@ -297,8 +363,43 @@ async function createFirebaseStore() {
       ? { status: 'printed', printedAt: fs.serverTimestamp(), printCount: fs.increment(1) }
       : { status: 'unprinted' }),
     remove: (id) => fs.deleteDoc(fs.doc(db, 'sheets', id)),
+    // ---- 期限切れリストの配信（masters） ----
+    async getMaster(id) { const snap = await fs.getDoc(fs.doc(db, 'masters', id)); return snap.exists() ? snap.data() : null; },
+    async publishMaster(pkg, oldParts) {
+      // 1回の書き込み上限（10MiB）を超えないよう、分割文書は数件ずつ。見出し（expired）は最後に書く
+      // → 書き込み途中に端末が読んでも、版（rev）の食い違いで検知して旧リストのまま残る
+      for (let i = 0; i < pkg.parts.length; i += 5) {
+        const b = fs.writeBatch(db);
+        for (const p of pkg.parts.slice(i, i + 5)) b.set(fs.doc(db, 'masters', p.id), p.data);
+        await b.commit();
+      }
+      const b = fs.writeBatch(db);
+      b.set(fs.doc(db, 'masters', MASTER_DOC), { ...pkg.meta, updatedAt: fs.serverTimestamp() });
+      for (let i = pkg.parts.length + 1; i <= oldParts; i++) b.delete(fs.doc(db, 'masters', partId(i)));
+      await b.commit();
+    },
+    // ---- 端末の状況（devices） ----
+    subscribeDevices(onData, onErr) {
+      return fs.onSnapshot(fs.collection(db, 'devices'), (snap) => onData(snap.docs.map((d) => ({ id: d.id, ...d.data() }))), (e) => onErr && onErr(e));
+    },
+    // ---- 期限切れデータの削除（TTL の代わり。Blaze 未加入のため母艦のログイン時に行う） ----
+    async cleanupExpired() {
+      let sheets = 0;
+      for (let round = 0; round < 25; round++) {
+        const snap = await fs.getDocs(fs.query(fs.collection(db, 'sheets'), fs.where('expireAt', '<', fs.Timestamp.now()), fs.limit(400)));
+        if (snap.empty) break;
+        const b = fs.writeBatch(db); snap.docs.forEach((d) => b.delete(d.ref)); await b.commit();
+        sheets += snap.size;
+        if (snap.size < 400) break;
+      }
+      const old = fs.Timestamp.fromMillis(Date.now() - CLOUD_KEEP_DAYS * 86400000);
+      const ds = await fs.getDocs(fs.query(fs.collection(db, 'devices'), fs.where('lastSeen', '<', old), fs.limit(400)));
+      if (!ds.empty) { const b = fs.writeBatch(db); ds.docs.forEach((d) => b.delete(d.ref)); await b.commit(); }
+      return { sheets, devices: ds.size };
+    },
   };
 }
+const CLOUD_KEEP_DAYS = 25; // 端末の outbox.js と同じ（受信から25日）
 
 const demoKeyP = deriveKey('demo1234');
 function createDemoStore() {
@@ -325,7 +426,8 @@ function createDemoStore() {
     const k = await demoKeyP;
     const out = await Promise.all(data.map(async (d) => {
       const { id, sheetId, status, receivedAt, printCount, ...secret } = d;
-      return { id, sheetId, status, receivedAt, printCount, schemaVersion: 2, deviceId: 'demo', enc: await encryptJSON(k, secret, sheetId) };
+      const deviceId = ['demo-a1b2c3d4', 'demo-e5f6a7b8', 'demo-c9d0e1f2'][(+String(id).replace(/\D/g, '') || 0) % 3];
+      return { id, sheetId, status, receivedAt, printCount, schemaVersion: 2, deviceId, enc: await encryptJSON(k, secret, sheetId) };
     }));
     listener(out);
   };
@@ -341,8 +443,37 @@ function createDemoStore() {
       emit();
     },
     async remove(id) { data = data.filter((x) => x.id !== id); emit(); },
+    // 期限切れリスト・端末の状況は、同じブラウザの端末デモ（index.html?demo）と localStorage で受け渡す
+    async getMaster(id) { return demoLoad(DEMO_MASTERS)[id] || null; },
+    async publishMaster(pkg, oldParts) {
+      const all = demoLoad(DEMO_MASTERS);
+      for (const p of pkg.parts) all[p.id] = p.data;
+      for (let i = pkg.parts.length + 1; i <= oldParts; i++) delete all[partId(i)];
+      all[MASTER_DOC] = { ...pkg.meta, updatedAt: Date.now() };
+      localStorage.setItem(DEMO_MASTERS, JSON.stringify(all));
+    },
+    subscribeDevices(onData) {
+      // 見本の端末（要確認あり・時計ずれ・連絡途絶）＋ 端末デモから届いたもの
+      const t = Date.now();
+      const samples = [
+        { id: 'demo-a1b2c3d4', name: '1', appVersion: 'v1.7.0', pending: 0, rejected: 0, lastSeen: t - 2 * 60000, deviceTime: t - 2 * 60000 },
+        { id: 'demo-e5f6a7b8', name: '2', appVersion: 'v1.7.0', pending: 1, rejected: 2, lastSeen: t - 6 * 60000, deviceTime: t - 6 * 60000 },
+        { id: 'demo-c9d0e1f2', name: '3', appVersion: 'v1.6.3', pending: 4, rejected: 0, lastSeen: t - 95 * 60000, deviceTime: t - 95 * 60000 + 6 * 86400000 },
+      ];
+      const push = () => {
+        const real = Object.entries(demoLoad(DEMO_DEVICES)).map(([id, d]) => ({ id, ...d }));
+        onData([...samples, ...real].map((d) => ({ ...d, lastSeen: new Date(d.lastSeen), deviceTime: new Date(d.deviceTime) })));
+      };
+      const h = (e) => { if (e.key === DEMO_DEVICES) push(); };
+      window.addEventListener('storage', h);
+      push();
+      return () => window.removeEventListener('storage', h);
+    },
+    async cleanupExpired() { return { sheets: 0, devices: 0 }; },
   };
 }
+const DEMO_MASTERS = 'tanaoroshi-demo-masters', DEMO_DEVICES = 'tanaoroshi-demo-devices';
+const demoLoad = (k) => { try { return JSON.parse(localStorage.getItem(k) || '{}'); } catch (e) { return {}; } };
 
 // ===================== 復号 =====================
 let cryptoKey = null;               // 母艦の鍵（デモでは合言葉 demo1234 の鍵）
@@ -587,9 +718,13 @@ function renderProgress() {
   const { list, unreadable } = buildProgress();
   const sum = (k, l = list) => l.reduce((a, g) => a + g[k], 0);
   const totalMiss = plan ? sum('missing') : 0;
-  $('missCnt').style.display = totalMiss ? '' : 'none';
-  $('missCnt').textContent = totalMiss;
+  const devs = deviceRows();
+  const devBad = devs.filter((d) => d.level !== 'ok').length;
+  $('missCnt').style.display = totalMiss + devBad ? '' : 'none';
+  $('missCnt').textContent = totalMiss + devBad;
+  $('progBtn').title = `未着の棚 ${totalMiss}・注意が必要な端末 ${devBad}`;
   if (!progOn) return;
+  renderDevices(devs);
   document.querySelectorAll('#progTable .pcol').forEach((th) => (th.style.display = plan ? '' : 'none'));
   $('planClear').style.display = plan ? '' : 'none';
   $('planBtn').textContent = plan ? '予定を読み直す' : '予定の棚一覧を読み込む';
@@ -692,6 +827,165 @@ $('planClear').onclick = () => {
   toast('予定を外しました'); renderProgress();
 };
 
+// ===================== 端末の状況 =====================
+// 端末は送信のたびに（変化が無ければ5分に1回まで）未送信・要確認の件数と端末の時刻を devices に書く。
+// 在庫の中身は含まない。ここで「届いていない端末」「要確認が残る端末」「時計がずれた端末」を見つける
+let devices = [];
+const ago = (ms) => (ms < 60000 ? 'たった今' : ms < 3600000 ? `${Math.floor(ms / 60000)}分前` : ms < 86400000 ? `${Math.floor(ms / 3600000)}時間前` : `${Math.floor(ms / 86400000)}日前`);
+const LV = { bad: 0, warn: 1, ok: 2 };
+function deviceRows() {
+  const today = $('day').value === ymd(new Date());
+  const recv = new Map();
+  for (const r of rows) recv.set(r.deviceId || '', (recv.get(r.deviceId || '') || 0) + 1);
+  const list = devices.map((d) => {
+    const seen = toDate(d.lastSeen), dt = toDate(d.deviceTime);
+    const age = seen ? Date.now() - seen.getTime() : Infinity;
+    const skew = seen && dt ? dt.getTime() - seen.getTime() : 0;
+    const out = { id: d.id, name: d.name, appVersion: d.appVersion, pending: d.pending || 0, rejected: d.rejected || 0, seen, age, recv: recv.get(d.id) || 0, notes: [] };
+    if (out.rejected) out.notes.push(['bad', `要確認 ${out.rejected}件（端末で「再送」）`]);
+    if (Math.abs(skew) >= 86400000) out.notes.push(['bad', `端末の時計が約${Math.round(Math.abs(skew) / 86400000)}日${skew > 0 ? '進んで' : '遅れて'}いる`]);
+    if (out.pending && age >= 10 * 60000) out.notes.push(['warn', `未送信 ${out.pending}件が残っている`]);
+    if (today && age >= 60 * 60000 && age < 2 * 86400000) out.notes.push(['warn', 'しばらく連絡なし（電源・電波を確認）']);
+    out.level = out.notes.some((n) => n[0] === 'bad') ? 'bad' : out.notes.length ? 'warn' : 'ok';
+    return out;
+  });
+  // 棚データは届いているが状況の報告が無い端末（古い版など）
+  for (const [id, n] of recv) {
+    if (id && !devices.some((d) => d.id === id)) list.push({ id, name: '', appVersion: '（報告なし）', pending: 0, rejected: 0, seen: null, age: Infinity, recv: n, notes: [['warn', '状況の報告が無い（アプリの版が古い可能性）']], level: 'warn' });
+  }
+  // 3日以上連絡のない端末は、この日の受信が無ければ一覧から外す（25日で自動削除）
+  return list.filter((d) => d.recv || d.age < 3 * 86400000 || d.level === 'bad')
+    .sort((a, b) => LV[a.level] - LV[b.level] || jaCmp(a.name || a.id, b.name || b.id));
+}
+function renderDevices(list) {
+  const num = (v) => `<td class="n ${v ? '' : 'zero'}">${v}</td>`;
+  $('devList').innerHTML = list.map((d) => `<tr class="${d.level}">
+    <td>${d.name ? `<b>${esc(d.name)}</b> ` : ''}<span style="color:var(--sub);font-size:12px">${esc(String(d.id).slice(0, 8))}</span></td>
+    <td class="st2">${d.level === 'ok' ? '<span class="dst ok">OK</span>' : d.notes.map(([lv, t]) => `<span class="dst ${lv}">${esc(t)}</span>`).join(' ')}</td>
+    <td title="${d.seen ? esc(d.seen.toLocaleString('ja-JP')) : ''}">${d.seen ? ago(d.age) : '—'}</td>
+    ${num(d.recv)}${num(d.pending)}${num(d.rejected)}<td style="font-size:12px;color:var(--sub)">${esc(d.appVersion || '')}</td></tr>`).join('') ||
+    '<tr><td colspan="7" style="color:#888;padding:14px 16px">まだ端末からの報告はありません（端末がログインして送信すると表示されます）</td></tr>';
+  const bad = list.filter((d) => d.level !== 'ok').length;
+  $('devInfo').textContent = `${list.length}台` + (bad ? `・注意 ${bad}台` : '') + '（未送信・要確認の件数は端末からの報告。数分おくれることがあります）';
+}
+let unsubDev = null;
+function watchDevices() {
+  if (unsubDev) unsubDev();
+  unsubDev = store.subscribeDevices((list) => { devices = list; renderProgress(); }, (e) => console.warn('端末の状況を読めません', e));
+}
+// 「しばらく連絡がない」の判定を進めるため、1分ごとに描き直す
+setInterval(() => { if (store && devices.length) renderProgress(); }, 60000);
+
+// ===================== 期限切れリストの配信 =====================
+let mstBook = null, mstName = '', mstJans = null, mstOldParts = 0;
+async function showMasterDialog() {
+  mstBook = null; mstJans = null; $('mstFile').value = ''; $('mstPick').style.display = 'none'; $('mstSend').disabled = true;
+  $('mstMsg').textContent = ''; $('mstMsg').className = 'msg';
+  $('dlgMaster').showModal();
+  if (!cryptoKey) cryptoKey = DEMO ? await demoKeyP : await loadSavedKey(); // ログイン直後で鍵の読み込みが終わっていない場合
+  if (!cryptoKey) { $('mstNow').innerHTML = '<b style="color:var(--red)">暗号キーが未設定です。</b>右上の「暗号キー」で合言葉を設定してから配信してください。'; return; }
+  $('mstNow').textContent = '確認中…';
+  try {
+    const meta = await store.getMaster(MASTER_DOC);
+    mstOldParts = meta?.parts || 0;
+    if (!meta) { $('mstNow').textContent = '配信中のリスト：なし'; return; }
+    try {
+      const m = await readMasterMeta(cryptoKey, meta);
+      $('mstNow').innerHTML = `配信中のリスト：<b>${esc(m.fileName)}</b>　${m.count.toLocaleString()}件<br>配信：${new Date(m.publishedAt).toLocaleString('ja-JP')}`;
+    } catch (e) { $('mstNow').innerHTML = '<b style="color:var(--red)">配信中のリストは別の合言葉で暗号化されています</b>（端末は読めません。配信し直してください）'; }
+  } catch (e) { $('mstNow').textContent = '配信中のリストを確認できませんでした（' + (e.code || e.message) + '）'; }
+}
+function mstExtract() {
+  const res = extractJans(mstBook, +$('mstCol').value, $('mstSheet').value);
+  mstJans = res.jans.length ? res.jans : null;
+  $('mstSend').disabled = !mstJans || !cryptoKey;
+  const st = res.stats;
+  $('mstMsg').className = 'msg' + (mstJans ? '' : ' err');
+  $('mstMsg').textContent = mstJans
+    ? `有効なJAN ${st.ok.toLocaleString()}件（全${st.total}行／重複 ${st.duplicate}／空欄 ${st.blank}／除外 ${st.skipped}）` +
+      (res.skipped.length ? '\n除外した行：' + res.skipped.slice(0, 5).map((x) => `${x.row}行目「${x.value}」${x.reason}`).join('、') + (res.skipped.length > 5 ? ' …' : '') : '')
+    : 'この列には有効なJANがありません。列を選び直してください。';
+}
+function mstCols() {
+  const { columns, suggested } = scanColumns(mstBook, $('mstSheet').value);
+  $('mstCol').innerHTML = columns.map((c) => `<option value="${c.index}" ${c.index === suggested ? 'selected' : ''}>${c.label}（有効JAN ${c.count.toLocaleString()}件）</option>`).join('');
+  mstExtract();
+}
+$('masterBtn').onclick = showMasterDialog;
+$('mstClose').onclick = () => $('dlgMaster').close();
+$('mstFile').onchange = async () => {
+  const f = $('mstFile').files[0]; if (!f) return;
+  $('mstMsg').className = 'msg'; $('mstMsg').textContent = '読み込み中…';
+  try {
+    await loadLib('./lib/xlsx.full.min.js');
+    mstBook = await readBook(f); mstName = f.name;
+    const names = sheetNames(mstBook);
+    $('mstSheet').innerHTML = names.map((n) => `<option>${esc(n)}</option>`).join('');
+    $('mstSheetWrap').style.display = names.length > 1 ? '' : 'none';
+    mstCols();
+    $('mstPick').style.display = '';
+  } catch (e) { $('mstMsg').className = 'msg err'; $('mstMsg').textContent = '読めませんでした：' + e.message; }
+};
+$('mstSheet').onchange = mstCols;
+$('mstCol').onchange = mstExtract;
+$('mstSend').onclick = async () => {
+  if (!mstJans || !cryptoKey) return;
+  $('mstSend').disabled = true; $('mstMsg').className = 'msg'; $('mstMsg').textContent = '暗号化して配信しています…';
+  try {
+    const pkg = await packMaster(cryptoKey, mstJans, mstName);
+    await store.publishMaster(pkg, mstOldParts);
+    mstOldParts = pkg.parts.length;
+    $('dlgMaster').close();
+    toast(`期限切れリストを配信しました（${pkg.count.toLocaleString()}件）。端末は起動時・電波が戻った時に受け取ります`);
+  } catch (e) {
+    $('mstMsg').className = 'msg err'; $('mstMsg').textContent = '配信できませんでした：' + (e.code || e.message);
+    $('mstSend').disabled = false;
+  }
+};
+
+// ===================== 端末の初期設定QR =====================
+// 母艦で合言葉を入れ直した時だけ表示・60秒で自動消去・1回に1台。入力値はどこにも保存しない
+let suTimer = null;
+function suWipe(msg) {
+  clearInterval(suTimer); suTimer = null;
+  $('suQr').removeAttribute('src');
+  $('suPass').value = ''; $('suKey').value = '';
+  $('suView').style.display = 'none'; $('suForm').style.display = '';
+  $('suErr').textContent = msg || '';
+}
+$('setupBtn').onclick = () => { suWipe(''); $('suEmail').value = ''; $('suName').value = ''; $('dlgSetup').showModal(); };
+$('suClose').onclick = () => $('dlgSetup').close();
+$('dlgSetup').addEventListener('close', () => { suWipe(''); $('suEmail').value = ''; $('suName').value = ''; });
+$('suWipe').onclick = () => suWipe('QRを消しました。次の端末は、パスワードと合言葉を入れ直してください。');
+document.addEventListener('visibilitychange', () => { if (document.hidden && suTimer) suWipe('画面を離れたためQRを消しました。'); });
+$('suShow').onclick = async () => {
+  const email = $('suEmail').value.trim(), password = $('suPass').value, passphrase = $('suKey').value, name = $('suName').value.trim();
+  if (!cryptoKey) cryptoKey = DEMO ? await demoKeyP : await loadSavedKey();
+  if (!cryptoKey) { $('suErr').textContent = '先に右上の「暗号キー」で合言葉を設定してください'; return; }
+  if (!DEMO && (!/^[^@\s]+@[^@\s]+$/.test(email) || !password)) { $('suErr').textContent = '端末用アカウントのメールアドレスとパスワードを入れてください'; return; }
+  if (!passphrase) { $('suErr').textContent = '合言葉を入れてください'; return; }
+  $('suShow').disabled = true; $('suErr').textContent = '合言葉を確認しています…';
+  try {
+    let k;
+    try { k = await deriveKey(passphrase); } catch (e) { $('suErr').textContent = e.message; return; }
+    if (k.kid !== cryptoKey.kid) { $('suErr').textContent = 'この母艦の暗号キーと違う合言葉です。入れ直してください'; $('suKey').value = ''; return; }
+    const qr = window.qrcode(0, 'M');
+    qr.addData(encodeSetup({ email: email || 'demo@example.com', password: password || 'demo', passphrase, name }));
+    qr.make();
+    $('suQr').src = qr.createDataURL(6, 4);
+    $('suPass').value = ''; $('suKey').value = ''; $('suErr').textContent = '';
+    // 端末の番号が数字なら、次の端末用に1つ進めておく
+    if (/^\d+$/.test(name)) $('suName').value = String(+name + 1);
+    $('suForm').style.display = 'none'; $('suView').style.display = '';
+    let left = SETUP_SHOW_SEC;
+    const tick = () => {
+      $('suCount').textContent = `あと ${left} 秒で消えます`;
+      if (left-- <= 0) suWipe('60秒たったのでQRを消しました。次の端末は、パスワードと合言葉を入れ直してください。');
+    };
+    tick(); suTimer = setInterval(tick, 1000);
+  } finally { $('suShow').disabled = false; }
+};
+
 function setConn(ok, msg) {
   const c = $('conn');
   c.className = 'conn ' + (ok ? 'on' : 'off');
@@ -748,13 +1042,25 @@ $('logoutBtn').onclick = () => store.logout();
     $('logoutBtn').style.display = who && !DEMO ? '' : 'none';
     $('who').textContent = who || '';
     $('keyBtn').style.display = who && !DEMO ? '' : 'none';
+    $('masterBtn').style.display = who ? '' : 'none';
+    $('setupBtn').style.display = who ? '' : 'none';
     if (who) {
       (async () => {
         cryptoKey = DEMO ? await demoKeyP : await loadSavedKey();
         watchDay();
+        watchDevices();
         if (!cryptoKey) showKeyDialog();
+        // 受信から25日を過ぎた棚データを削除（TTL の代わり）
+        try {
+          const r = await store.cleanupExpired();
+          if (r.sheets) $('cleanInfo').textContent = `・期限（受信25日）を過ぎた棚 ${r.sheets}件をクラウドから削除しました`;
+        } catch (e) { console.warn('期限切れデータの削除に失敗', e); }
       })();
-    } else if (unsub) { unsub(); unsub = null; }
+    } else {
+      if (unsub) { unsub(); unsub = null; }
+      if (unsubDev) { unsubDev(); unsubDev = null; }
+      if ($('dlgSetup').open) $('dlgSetup').close();
+    }
   });
 })();
 </script>
