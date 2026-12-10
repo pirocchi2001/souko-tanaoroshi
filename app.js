@@ -3,8 +3,13 @@ import { startupCheck } from './guard.js';
 import { loadMaster, getMasterInfo, replaceMaster, isExpired } from './master.js';
 import { readBook, sheetNames, scanColumns, extractJans } from './import.js';
 import * as W from './work.js';
-import { startAutoFlush, flush, listOutbox, terminalLogin, terminalLogout, loginState, setSender, loadDeviceId, getDeviceId, buildPayload } from './outbox.js';
-import { loadSavedKey, saveKeyFromPassphrase } from './crypto.js';
+import { startAutoFlush, flush, listOutbox, terminalLogin, terminalLogout, loginState, setSender, loadDeviceId, getDeviceId, buildPayload,
+  retryRejected, heartbeat, setDeviceInfo, setCloudIO, fetchMasterDocs } from './outbox.js';
+import { loadSavedKey, saveKeyFromPassphrase, deriveKey } from './crypto.js';
+import { unpackMaster } from './master-sync.js';
+import { measureClockSkew, describeSkew, setDemoSkewDays, CLOCK_WARN_MS, CLOCK_MSG } from './clock.js';
+import { decodeSetup, isSetupText } from './setup-qr.js';
+import { getMeta, setMeta } from './db.js';
 import * as S from './scanner.js';
 import { unlockAudio, scanOk, scanExpired, scanError } from './feedback.js';
 import { normalizeJan } from './jan.js';
@@ -58,9 +63,9 @@ function fmtDate(ts) { return ts ? new Date(ts).toLocaleString('ja-JP', { month:
 async function renderStart() {
   const info = await getMasterInfo();
   if (info.empty) {
-    $('masterInfo').innerHTML = '<b style="color:var(--red)">未読込です。</b>「設定」からWi-Fi圏内で読み込んでください。';
+    $('masterInfo').innerHTML = '<b style="color:var(--red)">未読込です。</b>Wi-Fi圏内で「設定」→ 初期設定（QR）を行うと、母艦から自動で受け取ります。';
   } else {
-    $('masterInfo').innerHTML = `${info.count.toLocaleString()}件（${esc(info.fileName)}）<br>読込：${fmtDate(info.loadedAt)}` +
+    $('masterInfo').innerHTML = `${info.count.toLocaleString()}件（${esc(info.fileName)}）<br>${info.source === 'cloud' ? `母艦から受信：${fmtDate(info.loadedAt)}（配信 ${fmtDate(info.publishedAt)}）` : `ファイルから読込：${fmtDate(info.loadedAt)}`}` +
       (info.stale ? `<br><b style="color:#b06000">${info.ageDays}日前のリストです。最新か確認してください。</b>` : '');
   }
   const last = await W.getLastHeader();
@@ -86,6 +91,7 @@ $('startBtn').onclick = async () => {
   unlockAudio(); // iPhoneは最初のタップで音を有効化
   try {
     await W.startShelf({ staffNo: $('fStaff').value.trim(), dpt: $('fDpt').value.trim(), gondola: $('fGondola').value.trim(), shelf: $('fShelf').value.trim() });
+    lastJan = '';
     enterWork();
   } catch (e) { toast(e.message, 3500); }
 };
@@ -111,7 +117,15 @@ function renderWork() {
     `<div class="it ${it.expired ? 'exp' : ''}"><div class="jan">${esc(it.jan)} ${it.expired ? '<span class="badge exp">期限切</span>' : ''}</div><div class="qty">${it.qty}</div><button data-edit="${i}">訂正</button></div>`).join('') ||
     '<div class="muted" style="padding:24px;text-align:center">バーコードを緑の枠に合わせてください</div>';
   $('completeBtn').disabled = items.length === 0;
+  // 「直前の商品をもう一度数える」：最後に数量を確定した商品
+  if (!lastJan || !items.some((i) => i.jan === lastJan)) {
+    const latest = items.slice().sort((a, b) => (b.updatedAt || b.scannedAt || 0) - (a.updatedAt || a.scannedAt || 0))[0];
+    lastJan = latest ? latest.jan : '';
+  }
+  $('againBtn').disabled = !lastJan;
+  $('againJan').textContent = lastJan ? `JAN …${lastJan.slice(-6)}` : 'まだ読んでいません';
 }
+let lastJan = '';
 
 async function enterWork() {
   show('work');
@@ -137,7 +151,13 @@ function onDetect(r) {
 }
 
 $('items').addEventListener('click', (e) => { const b = e.target.closest('[data-edit]'); if (b) openEdit(+b.dataset.edit); });
-$('againBtn').onclick = () => { S.allowSameAgain(); S.resume(); toast('同じ商品をもう一度読めます'); };
+// 同じ商品が続けて並んでいる時：読み直さずに数量入力を開く（同じバーコードをもう一度読むこともできる）
+$('againBtn').onclick = () => {
+  if (!lastJan) return;
+  S.pause(); S.allowSameAgain();
+  if (isExpired(lastJan)) scanExpired();
+  openQty(lastJan);
+};
 $('manualBtn').onclick = () => { S.pause(); $('manJan').value = ''; $('manErr').textContent = ''; openModal('m-manual'); setTimeout(() => $('manJan').focus(), 50); };
 $('manCancel').onclick = () => { closeModal('m-manual'); S.resume(); };
 $('manOk').onclick = () => {
@@ -178,6 +198,7 @@ $('qConfirm').onclick = async () => {
   if (qty >= W.QTY_CONFIRM && !(await confirmBox('数量の確認', `${qty.toLocaleString()} で登録しますか？`, '登録する'))) return;
   try {
     const r = await W.addScan(qJan, qty);
+    lastJan = qJan;
     closeModal('m-qty');
     renderWork();
     toast(r.merged ? `${r.before} ＋ ${qty} ＝ ${r.after}` : `＋${qty} 登録しました`, 1500);
@@ -285,29 +306,51 @@ async function openPdf(sheet) {
 async function renderOutbox() {
   const list = (await listOutbox()).reverse();
   const label = { pending: '送信待ち', sent: '送信済み', rejected: '要確認' };
+  const sb = 'padding:6px 10px;font-size:12px';
   $('obList').innerHTML = list.map((r) => `<tr>
     <td><span class="badge ${r.state}">${label[r.state]}</span></td>
     <td>${fmtDate(r.queuedAt)}<br><span class="muted">G${esc(r.sheet.gondola || '-')} 棚${esc(r.sheet.shelf || '-')}・${r.sheet.itemCount}品目</span>${r.lastError && r.state !== 'sent' ? `<br><span style="color:var(--red);font-size:12px">${esc(r.lastError)}</span>` : ''}</td>
-    <td style="text-align:right"><button data-pdf="${esc(r.sheetId)}" style="padding:6px 10px;font-size:12px">PDF</button></td></tr>`).join('') ||
+    <td style="text-align:right;white-space:nowrap">${r.state === 'rejected' ? `<button data-retry="${esc(r.sheetId)}" class="primary" style="${sb};margin-bottom:4px">再送</button><br>` : ''}<button data-pdf="${esc(r.sheetId)}" style="${sb}">PDF</button></td></tr>`).join('') ||
     '<tr><td class="muted">まだありません</td></tr>';
   $('obNet').textContent = navigator.onLine ? 'オンライン' : 'オフライン（電波が戻ったら自動で送ります）';
+  const nRej = list.filter((r) => r.state === 'rejected').length;
+  $('obRetryAll').style.display = nRej > 1 ? 'block' : 'none';
+  $('obRetryAll').textContent = `「要確認」${nRej}件をすべて送信待ちに戻して再送`;
+  const clock = list.find((r) => r.state === 'pending' && r.errCode === 'clock');
+  $('obWarn').innerHTML = clock ? `<div class="warn clockErr">${esc(clock.lastError)}<br><span style="font-weight:400">端末の「設定」→「日付と時刻」で「自動設定」をオンにしてから、「未送信を今すぐ送信」を押してください。</span></div>` : '';
 }
 $('obList').addEventListener('click', async (e) => {
+  const rb = e.target.closest('[data-retry]');
+  if (rb) {
+    const ok = await confirmBox('この棚を送り直しますか？', '「送信待ち」に戻して、もう一度送信します。\n母艦で印刷済みの棚は、母艦で「未印刷に戻す」を押してからでないと再び「要確認」になります。', '送信待ちに戻す');
+    if (!ok) return;
+    await retryRejected(rb.dataset.retry);
+    toast(navigator.onLine ? '送信待ちに戻して送信しています' : '送信待ちに戻しました（電波が戻ったら送ります）');
+    renderOutbox();
+    return;
+  }
   const b = e.target.closest('[data-pdf]'); if (!b) return;
   const rec = (await listOutbox()).find((r) => r.sheetId === b.dataset.pdf);
   if (rec) openPdf(rec.sheet);
 });
+$('obRetryAll').onclick = async () => {
+  if (!(await confirmBox('「要確認」をすべて送り直しますか？', 'すべて「送信待ち」に戻して、もう一度送信します。', '送信待ちに戻す'))) return;
+  const n = await retryRejected();
+  toast(`${n}件を送信待ちに戻しました`);
+  renderOutbox();
+};
 $('toOutbox').onclick = () => { show('outbox'); renderOutbox(); };
 $('obBack').onclick = () => renderStart();
 $('obSend').onclick = async () => {
   if (!navigator.onLine) { toast('オフラインです。Wi-Fi圏内で送信してください'); return; }
   const r = await flush();
-  toast(r.skipped ? '送信中です' : `送信 ${r.sent}件` + (r.failed ? `／失敗 ${r.failed}件` : '') + (r.rejected ? `／要確認 ${r.rejected}件` : ''));
+  if (r.clock != null) toast(`${CLOCK_MSG}（端末の時計が${describeSkew(r.clock)}）`, 5000);
+  else toast(r.skipped ? '送信中です' : `送信 ${r.sent}件` + (r.failed ? `／失敗 ${r.failed}件` : '') + (r.rejected ? `／要確認 ${r.rejected}件` : ''));
   renderOutbox();
 };
 
 window.addEventListener('outbox-changed', () => { updateObCount(); if (current === 'outbox') renderOutbox(); refreshDone(); });
-window.addEventListener('online', () => { if (current === 'outbox') renderOutbox(); });
+window.addEventListener('online', () => { if (current === 'outbox') renderOutbox(); syncMaster(); checkClock(); });
 window.addEventListener('offline', () => { if (current === 'outbox') renderOutbox(); });
 
 // ---------- 設定 ----------
@@ -324,7 +367,21 @@ async function renderSettings() {
   const k = await loadSavedKey();
   $('keyState').innerHTML = k ? `設定済み（照合用の識別子：<b>${esc(k.kid.slice(0, 6))}</b>。母艦と同じなら一致）` : '<b style="color:var(--red)">未設定です。設定するまで送信できません。</b>';
   $('devInfo').textContent = `端末ID：${getDeviceId().slice(0, 8)}…　画面の版：${appVersion}`;
+  $('devName').value = deviceName;
+  const st = await getMeta('masterSync', null);
+  $('mCloud').innerHTML = (info.source === 'cloud' ? `使用中：<b>母艦から受信したリスト</b>（${fmtDate(info.loadedAt)}）` : info.empty ? '使用中：なし' : '使用中：<b>ファイルから読み込んだリスト</b>') +
+    (st ? `<br>最後の確認：${fmtDate(st.at)}　${esc(st.msg)}` : '');
+  // 初期設定が済んでいれば、QRの案内は小さく
+  $('qrSetupBtn').classList.toggle('primary', !(who && k));
 }
+let deviceName = '';
+$('devName').onchange = async () => {
+  deviceName = $('devName').value.trim().slice(0, 20);
+  await setMeta('deviceName', deviceName);
+  setDeviceInfo({ name: deviceName });
+  heartbeat(true).catch(() => {});
+  toast('端末の番号を保存しました');
+};
 $('loginForm').onsubmit = async (e) => {
   e.preventDefault();
   try { await terminalLogin($('lEmail').value.trim(), $('lPass').value); toast('ログインしました'); $('lPass').value = ''; renderSettings(); flush(); }
@@ -372,7 +429,7 @@ $('mImport').onclick = async () => {
   if (!res.jans.length) { $('mResult').textContent = 'この列には有効なJANがありません。列を選び直してください。'; return; }
   const ok = await confirmBox('期限切れリストを入れ替えますか？', `${res.jans.length.toLocaleString()}件で、今のリストを置き換えます。`, '入れ替える');
   if (!ok) return;
-  await replaceMaster(res.jans, bookName);
+  await replaceMaster(res.jans, bookName, { source: 'file' });
   const st = res.stats;
   let msg = `取り込みました：${st.ok.toLocaleString()}件\n（全${st.total}行／重複 ${st.duplicate}／空欄 ${st.blank}／除外 ${st.skipped}）`;
   if (res.skipped.length) msg += '\n\n除外した行：\n' + res.skipped.slice(0, 20).map((s) => `${s.row}行目：${s.value}（${s.reason}）`).join('\n') + (res.skipped.length > 20 ? '\n…' : '');
@@ -380,6 +437,95 @@ $('mImport').onclick = async () => {
   $('mPick').style.display = 'none'; $('mFile').value = '';
   toast('期限切れリストを更新しました');
 };
+
+// ---------- 期限切れリストの受け取り（母艦が暗号化して配信したもの） ----------
+// 起動時・電波が戻った時・設定画面のボタンで実行。版（rev）が前回と同じなら何もしない
+let syncing = false;
+async function syncMaster({ manual = false } = {}) {
+  if (syncing) return;
+  syncing = true;
+  const note = async (msg, ok) => { await setMeta('masterSync', { at: Date.now(), msg, ok }); if (current === 'settings') renderSettings(); };
+  try {
+    const k = await loadSavedKey();
+    if (!k) { if (manual) toast('先に暗号キー（合言葉）を設定してください'); return; }
+    const r = await fetchMasterDocs();
+    if (r.skipped) { if (manual) toast(navigator.onLine ? '端末ログインがまだです' : 'オフラインです'); return; }
+    if (!r.meta) { await note('母艦からの配信はまだありません', true); if (manual) toast('母艦からの配信はまだありません'); return; }
+    const info = await getMasterInfo();
+    if (info.source === 'cloud' && info.rev === r.meta.rev) { await note('最新です', true); if (manual) toast('最新のリストです'); return; }
+    const m = await unpackMaster(k, r.meta, r.getPart);
+    await replaceMaster(m.jans, m.fileName || '母艦から配信', { source: 'cloud', rev: m.rev, publishedAt: m.publishedAt });
+    await note(`受け取りました（${m.count.toLocaleString()}件）`, true);
+    toast(`期限切れリストを母艦から受け取りました（${m.count.toLocaleString()}件）`, 3000);
+    if (current === 'start') renderStart();
+    else if (current === 'work') renderWork();
+  } catch (e) {
+    const msg = e.code === 'wrong-key' ? '母艦の合言葉と違うため読めません（暗号キーを確認）' : e.code === 'incomplete' ? e.message : '受け取れませんでした（' + (e.code || e.message) + '）';
+    await note(msg, false);
+    if (manual || e.code === 'wrong-key') toast(msg, 4000);
+  } finally { syncing = false; }
+}
+$('mSync').onclick = () => syncMaster({ manual: true });
+
+// ---------- 端末の時計ずれ ----------
+async function checkClock() {
+  const skew = await measureClockSkew();
+  const el = $('clockWarn');
+  if (skew == null || Math.abs(skew) < CLOCK_WARN_MS) { if (el) el.remove(); return skew; }
+  const html = `${CLOCK_MSG}。端末の時計が${describeSkew(skew)}。\n「設定」→「日付と時刻」で自動設定をオンにしてください（5日以上ずれると送信できません）。`;
+  if (el) el.textContent = html;
+  else $('startWarn').insertAdjacentHTML('afterbegin', `<div class="warn clockErr" id="clockWarn">${esc(html)}</div>`);
+  return skew;
+}
+
+// ---------- QRで初期設定（母艦の「端末の初期設定」に出るQR） ----------
+let qrScan = null;
+$('qrSetupBtn').onclick = async () => {
+  if (!navigator.onLine && !DEMO) { toast('Wi-Fi圏内で行ってください（ログインに通信が必要です）', 3500); return; }
+  $('qrMsg').textContent = 'QRコードを枠いっぱいに映してください';
+  openModal('m-qrscan');
+  qrScan = S.scanQr($('qrVideo'), isSetupText);
+  let text;
+  try { text = await qrScan.result; }
+  catch (e) {
+    if (e.code !== 'aborted') $('qrMsg').textContent = 'カメラを使えません（' + (e.name === 'NotAllowedError' ? 'カメラの使用が許可されていません' : e.message) + '）';
+    return;
+  } finally { qrScan = null; }
+  closeModal('m-qrscan');
+  let cfg;
+  try { cfg = decodeSetup(text); } catch (e) { text = null; toast(e.message, 5000); return; }
+  text = null;
+  await applySetup(cfg);
+};
+$('qrCancel').onclick = () => { if (qrScan) qrScan.stop(); closeModal('m-qrscan'); };
+
+async function applySetup(cfg) {
+  try {
+    const had = await loadSavedKey();
+    const nk = had ? await deriveKey(cfg.passphrase) : null;
+    const change = had && nk.kid !== had.kid;
+    const ok = await confirmBox('この端末を設定しますか？',
+      `端末ログイン：${DEMO ? '（デモ：省略）' : cfg.email}\n暗号キー：${change ? '今の合言葉から変更します' : had ? '今と同じ合言葉です' : '設定します'}` + (cfg.name ? `\n端末の番号：${cfg.name}` : ''), '設定する');
+    if (!ok) return;
+    toast('設定しています…', 8000);
+    if (!DEMO) {
+      if (await loginState()) await terminalLogout();
+      await terminalLogin(cfg.email, cfg.password); // パスワードはここで使うだけ。保存しない
+    }
+    await saveKeyFromPassphrase(cfg.passphrase);   // 合言葉からは鍵だけを作って保存（合言葉自体は保存しない）
+    if (cfg.name) { deviceName = cfg.name; await setMeta('deviceName', deviceName); setDeviceInfo({ name: deviceName }); }
+    document.querySelectorAll('#startWarn .warn').forEach((w) => { if (/ログイン|暗号キー/.test(w.textContent)) w.remove(); });
+    toast('初期設定が完了しました', 3000);
+    flush();
+    await syncMaster();
+    heartbeat(true).catch(() => {});
+  } catch (e) {
+    toast('設定できませんでした（' + (e.code || e.message) + '）。母艦でQRを出し直してください', 5000);
+  } finally {
+    cfg.password = cfg.passphrase = cfg.email = '';
+    if (current === 'settings') renderSettings();
+  }
+}
 
 // ---------- 新しい版の適用（作業中は出さない） ----------
 let appVersion = '-';
@@ -397,7 +543,7 @@ async function setupSW() {
     reg.addEventListener('updatefound', () => watch(reg.installing));
     let reloading = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloading) { reloading = true; location.reload(); } });
-    navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.type === 'VERSION') appVersion = e.data.version; });
+    navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.type === 'VERSION') { appVersion = e.data.version; setDeviceInfo({ appVersion }); heartbeat().catch(() => {}); } });
     navigator.serviceWorker.controller?.postMessage('GET_VERSION');
     maybeShowUpdate();
     setInterval(() => reg.update().catch(() => {}), 30 * 60 * 1000);
@@ -416,19 +562,52 @@ renderStart = async () => { await _renderStart(); maybeShowUpdate(); };
     return;
   }
   $('startWarn').innerHTML = chk.issues.filter((i) => i.level === 'warn').map((i) => `<div class="warn">${esc(i.msg)}</div>`).join('');
-  // デモ：暗号化まで実際に行い、送信だけ模擬する
-  if (DEMO) setSender({ send: async (sheet) => { await buildPayload(sheet); await new Promise((r) => setTimeout(r, 600)); } });
+  if (DEMO) setupDemo();
   await loadDeviceId();
+  deviceName = await getMeta('deviceName', '');
+  setDeviceInfo({ name: deviceName });
   await loadMaster();
   setupSW();
   startAutoFlush();
   if (!DEMO && !(await loginState().catch(() => null))) {
-    $('startWarn').insertAdjacentHTML('beforeend', '<div class="warn">端末ログインがまだです。「設定」からWi-Fi圏内でログインしてください（作業はできます。送信はログイン後）。</div>');
+    $('startWarn').insertAdjacentHTML('beforeend', '<div class="warn">端末ログインがまだです。Wi-Fi圏内で「設定」→「QRを読み取る」（母艦の初期設定QR）を行ってください（作業はできます。送信はログイン後）。</div>');
   }
   if (!(await loadSavedKey())) {
-    $('startWarn').insertAdjacentHTML('beforeend', '<div class="warn">暗号キーが未設定です。「設定」で合言葉を入れてください（作業はできます。送信は設定後）。</div>');
+    $('startWarn').insertAdjacentHTML('beforeend', '<div class="warn">暗号キーが未設定です。「設定」→「QRを読み取る」、または合言葉を入力してください（作業はできます。送信は設定後）。</div>');
   }
+  checkClock();
+  syncMaster();
   const w = await W.resumeWork();
   if (w) { toast('作業中の棚を再開しました', 2500); enterWork(); }
   else renderStart();
 })();
+
+
+// ---------- デモ（?demo）：クラウドの代わりにこのブラウザ内で模擬する ----------
+// ・送信：暗号化まで実際に行い、送るだけ模擬。棚No「999」は1回目だけ「要確認」になる（再送ボタンの確認用）
+// ・期限切れリスト：母艦デモ（mother.html?demo、同じブラウザ）が配信したものを受け取る
+// ・端末の状況：母艦デモの「棚の進捗」→「端末の状況」に表示される
+// ・?demo&clock=7 で「端末の時計が7日進んでいる」状態を模擬（送信が時計ずれのエラーになる）
+function setupDemo() {
+  const p = new URLSearchParams(location.search);
+  const skewDays = p.has('clock') ? parseFloat(p.get('clock')) : NaN;
+  setDemoSkewDays(Number.isFinite(skewDays) ? skewDays : null);
+  const rejectedOnce = new Set();
+  setSender({ send: async (sheet) => {
+    await buildPayload(sheet);
+    await new Promise((r) => setTimeout(r, 600));
+    if (Number.isFinite(skewDays) && Math.abs(skewDays) >= 5) throw Object.assign(new Error('Missing or insufficient permissions.'), { code: 'permission-denied' });
+    if (sheet.shelf === '999' && !rejectedOnce.has(sheet.sheetId)) { rejectedOnce.add(sheet.sheetId); throw Object.assign(new Error('Missing or insufficient permissions.'), { code: 'permission-denied' }); }
+  } });
+  const load = (k) => { try { return JSON.parse(localStorage.getItem(k) || '{}'); } catch (e) { return {}; } };
+  setCloudIO({
+    async putDevice(id, data) {
+      const all = load('tanaoroshi-demo-devices');
+      all[id] = { ...data, deviceTime: data.deviceTime.toMillis() + (Number.isFinite(skewDays) ? skewDays * 86400000 : 0), lastSeen: Date.now() };
+      localStorage.setItem('tanaoroshi-demo-devices', JSON.stringify(all));
+    },
+    async getMaster(id) { return load('tanaoroshi-demo-masters')[id] || null; },
+  });
+  // 同じブラウザの母艦デモが配信したら、すぐ受け取る
+  window.addEventListener('storage', (e) => { if (e.key === 'tanaoroshi-demo-masters') syncMaster(); });
+}

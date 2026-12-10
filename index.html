@@ -50,8 +50,14 @@
   #cam { width:100%; height:100%; object-fit:cover; }
   #roi { position:absolute; left:8%; right:8%; top:35%; height:30%; border:3px solid #00e676; border-radius:10px; box-shadow:0 0 0 2000px #00000066; pointer-events:none; }
   #camMsg { position:absolute; inset:0; display:none; align-items:center; justify-content:center; color:#fff; text-align:center; padding:20px; font-size:14px; }
-  #camTools { position:absolute; right:8px; bottom:8px; display:flex; gap:6px; }
-  #camTools button { padding:8px 10px; font-size:13px; background:#000000aa; color:#fff; box-shadow:0 0 0 1px #ffffff66 inset; }
+  /* カメラの下の操作（手袋でも押しやすい大きさ） */
+  #scanTools { display:flex; gap:8px; padding:8px 10px; background:#e9edf3; border-bottom:1px solid var(--line); }
+  #scanTools button { padding:10px 8px; font-size:14px; line-height:1.25; }
+  #againBtn { flex:1.6; font-weight:700; }
+  #againBtn small { display:block; font-size:11px; font-weight:400; color:var(--sub); font-family:ui-monospace,Menlo,monospace; }
+  #manualBtn { flex:1; }
+  #qrVideo { width:100%; aspect-ratio:1/1; object-fit:cover; background:#000; border-radius:12px; display:block; }
+  .clockErr { background:#fdecea; color:var(--red); font-weight:700; }
   #sumBar { display:flex; justify-content:space-between; padding:8px 14px; font-size:14px; background:#fff; border-bottom:1px solid var(--line); }
   #items { flex:1; overflow:auto; background:#fff; }
   .it { display:flex; align-items:center; gap:10px; padding:10px 14px; border-bottom:1px solid #eef0f3; }
@@ -124,7 +130,10 @@
     <video id="cam" playsinline muted></video>
     <div id="roi"></div>
     <div id="camMsg"></div>
-    <div id="camTools"><button id="againBtn">同じ商品をもう一度</button><button id="manualBtn">JAN手入力</button></div>
+  </div>
+  <div id="scanTools">
+    <button id="againBtn" disabled>直前の商品をもう一度数える<small id="againJan">まだ読んでいません</small></button>
+    <button id="manualBtn">JAN手入力</button>
   </div>
   <div id="sumBar"><span id="sumItems">0品目</span><span id="sumQty">合計 0点</span><span id="sumExp"></span></div>
   <div id="items"></div>
@@ -151,13 +160,20 @@
 <!-- 送信状況 -->
 <section class="screen" id="s-outbox">
   <div class="bar"><h1>送信状況</h1><button id="obBack">戻る</button></div>
-  <div class="pad" style="padding-bottom:0"><button class="primary big" id="obSend">未送信を今すぐ送信</button><div class="muted" id="obNet" style="margin-top:6px;text-align:center"></div></div>
+  <div id="obWarn"></div>
+  <div class="pad" style="padding-bottom:0"><button class="primary big" id="obSend">未送信を今すぐ送信</button><div class="muted" id="obNet" style="margin-top:6px;text-align:center"></div>
+    <button id="obRetryAll" class="danger" style="width:100%;margin-top:10px;display:none">「要確認」をすべて送信待ちに戻して再送</button></div>
   <div class="card"><table class="mini" id="obList"></table></div>
 </section>
 
 <!-- 設定 -->
 <section class="screen" id="s-settings">
   <div class="bar"><h1>設定</h1><button id="setBack">戻る</button></div>
+  <div class="card" id="qrSetupCard">
+    <h2>QRで初期設定（おすすめ）</h2>
+    <div class="muted">母艦の「端末の初期設定」に出るQRを読むと、端末ログインと暗号キー（合言葉）の設定をまとめて行います。パスワードはこの端末に保存しません。</div>
+    <div style="height:10px"></div><button class="primary" id="qrSetupBtn" style="width:100%">QRを読み取る</button>
+  </div>
   <div class="card">
     <h2>端末ログイン</h2>
     <div id="loginState" class="muted"></div>
@@ -177,7 +193,11 @@
     <div style="height:10px"></div><button class="primary" id="kSave" style="width:100%">この合言葉を設定</button>
   </div>
   <div class="card">
-    <h2>期限切れリストの読込</h2>
+    <h2>期限切れリスト</h2>
+    <div class="muted">母艦が配信したリストを、起動時・電波が戻った時に自動で受け取ります（暗号化されたまま届き、この端末で復号します）。</div>
+    <div id="mCloud" class="muted" style="margin-top:8px"></div>
+    <div style="height:8px"></div><button id="mSync" style="width:100%">母艦のリストを今すぐ受け取る</button>
+    <h2 style="margin-top:16px">ファイルから読み込む（母艦から受け取れない時）</h2>
     <div class="muted">Excel（.xlsx / .xls）またはCSV。ファイルは端末内で読むだけで、外部には送信しません。</div>
     <label>ファイル</label><input id="mFile" type="file" accept=".xlsx,.xls,.csv">
     <div id="mPick" style="display:none">
@@ -187,7 +207,9 @@
     </div>
     <div id="mResult" class="muted" style="margin-top:10px;white-space:pre-line"></div>
   </div>
-  <div class="card"><h2>この端末</h2><div class="muted" id="devInfo"></div></div>
+  <div class="card"><h2>この端末</h2>
+    <label>端末の番号（母艦の「端末の状況」に表示。例：3）</label><input id="devName" maxlength="20" autocomplete="off">
+    <div class="muted" id="devInfo" style="margin-top:8px"></div></div>
 </section>
 
 <!-- 数量入力 -->
@@ -236,6 +258,14 @@
   <div class="row"><button id="xCancel">閉じる</button><button class="primary" id="xSave">保存</button></div>
   <div style="height:18px"></div>
   <button class="danger" id="xDiscard" style="width:100%">この棚の作業を破棄する</button>
+</div></div>
+
+<!-- 初期設定QRの読取 -->
+<div class="modal" id="m-qrscan"><div class="sheet">
+  <h3>母艦の初期設定QRを読み取る</h3>
+  <video id="qrVideo" playsinline muted></video>
+  <div class="muted" id="qrMsg" style="min-height:20px;margin:8px 0">QRコードを枠いっぱいに映してください</div>
+  <button id="qrCancel" style="width:100%">やめる</button>
 </div></div>
 
 <!-- 確認ダイアログ -->

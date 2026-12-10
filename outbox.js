@@ -8,13 +8,15 @@
 
 // Firebase SDK は lib/firebase.js に同梱（CDNから読まない。作り方は tools/build-lib.mjs）
 import {
-  initializeApp, initializeFirestore, memoryLocalCache, doc, setDoc, serverTimestamp, Timestamp,
+  initializeApp, initializeFirestore, memoryLocalCache, doc, setDoc, getDoc, serverTimestamp, Timestamp,
   getAuth, signInWithEmailAndPassword, signOut, setPersistence, indexedDBLocalPersistence,
 } from './lib/firebase.js';
 
 // ---- 設定は firebase-config.js（母艦と共通）を書き換える ----
 import { FIREBASE_CONFIG } from './firebase-config.js';
 import { loadSavedKey, encryptJSON } from './crypto.js';
+import { measureClockSkew, describeSkew, CLOCK_BLOCK_MS, CLOCK_MSG } from './clock.js';
+import { MASTER_COLLECTION, MASTER_DOC, partId } from './master-sync.js';
 const SCHEMA_VERSION = 1;
 const SEND_TIMEOUT_MS = 15000;
 const KEEP_SENT_DAYS = 7;
@@ -137,15 +139,22 @@ export async function flush() {
       try {
         // タイムアウト後にSDKが遅れて書き込んでも、同じIDへの上書きなので重複しない
         await withTimeout(SENDER.send(rec.sheet), SEND_TIMEOUT_MS);
-        await put({ ...rec, state: 'sent', sentAt: Date.now(), lastError: '' });
+        await put({ ...rec, state: 'sent', sentAt: Date.now(), lastError: '', errCode: '' });
         summary.sent++;
       } catch (e) {
         if (e.code === 'permission-denied') {
-          // 母艦で印刷済みの棚を再送した、またはデータ形式の不一致
-          await put({ ...rec, state: 'rejected', lastError: '母艦で受付不可（印刷済み等）。母艦で確認してください' });
+          // 拒否の理由で多いのは ①端末の時計ずれ（expireAt の範囲外）②母艦で印刷済み ③版が古い・設定ミス
+          // ①は時計を直せば送れるので「送信待ち」のまま残し、分かる言葉で知らせる
+          const skew = await measureClockSkew();
+          if (skew != null && Math.abs(skew) >= CLOCK_BLOCK_MS) {
+            await put({ ...rec, attempts: rec.attempts + 1, errCode: 'clock', lastError: `${CLOCK_MSG}（端末の時計が${describeSkew(skew)}）` });
+            summary.failed++; summary.clock = skew;
+            break;
+          }
+          await put({ ...rec, state: 'rejected', errCode: 'rejected', rejectedAt: Date.now(), lastError: '母艦で受付不可（印刷済み・アプリの版が古い等）。母艦で確認してから「再送」を押してください' });
           summary.rejected++;
         } else {
-          await put({ ...rec, attempts: rec.attempts + 1, lastError: e.message || String(e) });
+          await put({ ...rec, attempts: rec.attempts + 1, errCode: e.code || '', lastError: e.message || String(e) });
           summary.failed++;
           if (e.code === 'need-login' || e.code === 'need-key') break;
         }
@@ -158,7 +167,74 @@ export async function flush() {
     flushing = false;
     window.dispatchEvent(new CustomEvent('outbox-changed', { detail: summary }));
   }
+  heartbeat().catch(() => {});
   return summary;
+}
+
+// ---- 「要確認」を「送信待ち」に戻して送り直す（sheetId を省略すると要確認すべて） ----
+// 母艦で「未印刷に戻す」・ルールの設定直し・アプリの更新などの後に使う
+export async function retryRejected(sheetId) {
+  const all = await getAll();
+  let n = 0;
+  for (const r of all) {
+    if (r.state !== 'rejected' || (sheetId && r.sheetId !== sheetId)) continue;
+    await put({ ...r, state: 'pending', attempts: 0, lastError: '', errCode: '', retriedAt: Date.now() });
+    n++;
+  }
+  window.dispatchEvent(new CustomEvent('outbox-changed'));
+  if (n) flush();
+  return n;
+}
+
+// ---- クラウドとのやり取り（送信以外）：端末の状況報告・期限切れリストの取得 ----
+// デモでは setCloudIO() でブラウザ内の模擬に差し替える
+const FirestoreIO = {
+  async putDevice(id, data) {
+    await setDoc(doc(db, 'devices', id), { ...data, lastSeen: serverTimestamp() });
+  },
+  async getMaster(id) {
+    const snap = await getDoc(doc(db, MASTER_COLLECTION, id));
+    return snap.exists() ? snap.data() : null;
+  },
+};
+let IO = FirestoreIO;
+export function setCloudIO(io) { IO = io; }
+async function canUseCloud() {
+  if (IO !== FirestoreIO) return true; // デモ
+  await auth.authStateReady();
+  return !!auth.currentUser;
+}
+
+// 端末の状況（未送信・要確認の件数、端末の時刻）を母艦へ知らせる。在庫の中身は送らない
+// 母艦の「棚の進捗」→「端末の状況」で、届いていない端末・要確認が残る端末・時計がずれた端末が分かる
+let hbLast = { at: 0, key: '' };
+let deviceInfo = { name: '', appVersion: '' };
+export function setDeviceInfo(info) { deviceInfo = { ...deviceInfo, ...info }; hbLast.key = ''; }
+export async function heartbeat(force = false) {
+  if (!navigator.onLine || !deviceId) return false;
+  const all = await getAll();
+  const pending = all.filter((r) => r.state === 'pending').length;
+  const rejected = all.filter((r) => r.state === 'rejected').length;
+  const key = [pending, rejected, deviceInfo.name, deviceInfo.appVersion].join('|');
+  // 件数が変わった時はすぐ、変わらなければ5分に1回まで
+  if (!force && key === hbLast.key && Date.now() - hbLast.at < 5 * 60000) return false;
+  if (!(await canUseCloud())) return false;
+  await withTimeout(IO.putDevice(deviceId, {
+    schemaVersion: 1, deviceId,
+    name: String(deviceInfo.name || '').slice(0, 20),
+    appVersion: String(deviceInfo.appVersion || '').slice(0, 20),
+    pending, rejected,
+    deviceTime: Timestamp.fromMillis(Date.now()), // 母艦で「受信時刻との差＝時計ずれ」を出すため
+  }), SEND_TIMEOUT_MS);
+  hbLast = { at: Date.now(), key };
+  return true;
+}
+
+// 期限切れリスト（母艦が暗号化して配信したもの）の文書を取る。見出しが無ければ null
+export async function fetchMasterDocs() {
+  if (!navigator.onLine || !(await canUseCloud())) return { skipped: true };
+  const meta = await withTimeout(IO.getMaster(MASTER_DOC), SEND_TIMEOUT_MS);
+  return { meta, getPart: (i) => withTimeout(IO.getMaster(partId(i)), SEND_TIMEOUT_MS) };
 }
 
 // 送信のきっかけ：起動時・回線復帰時・アプリが前面に戻った時（iOSはBackground Sync非対応のため）
