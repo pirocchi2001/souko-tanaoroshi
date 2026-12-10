@@ -1,9 +1,9 @@
 // firebase-config.js — 端末PWA・母艦で共通の Firebase 設定
 // Firebaseコンソール →「プロジェクトの設定」→「マイアプリ」の値に置き換える
 export const FIREBASE_CONFIG = {
-  apiKey: 'xxxx',
-  authDomain: 'xxxx.firebaseapp.com',
-  projectId: 'xxxx',
+  apiKey: 'AIzaSyCosJbybVzbsScAuTkDzN29_XJbDtt5OOk',
+  authDomain: 'souko-tanaoroshi.firebaseapp.com',
+  projectId: 'souko-tanaoroshi',
 };
 
 export const FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2';
