@@ -131,7 +131,6 @@ const jan = (b) => { let s = 0; for (let i = 0; i < 12; i++) s += +b[i] * (i % 2
 
   // 作業：期限切れ商品の判定・直前の商品をもう一度・要確認→再送
   await t.waitForSelector('#s-start.on');
-  await t.waitForSelector('#s-start.on');
   check(await t.locator('input[type=password]').count() === 0, '端末：作業開始画面にパスワード欄が無い');
   await t.fill('#fGondola', '１２-a'); await t.fill('#fShelf', '０３');
   check(await t.inputValue('#fGondola') === '12' && await t.inputValue('#fShelf') === '03', '端末：数字の欄は全角を半角にし、数字以外を入れない');
