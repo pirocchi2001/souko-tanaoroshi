@@ -4,8 +4,10 @@ rules_version = '2';
 // ・端末用・母艦用の2アカウント（メール/パスワード認証）で権限を分ける
 // ・在庫の中身（担当・場所・明細）は端末で暗号化済み。平文で置けるのは
 //   棚ID・端末ID・暗号データ・状態・受信日時・削除予定日時(expireAt)だけ（それ以外の項目は拒否）
-// ・expireAt は Firestore の TTL ポリシーで使う（受信から約25日で自動削除。README参照）
+// ・expireAt は受信から約25日後。母艦がログイン時に期限切れを削除する（TTL は Blaze 化した場合のみ。README参照）
 // ・母艦の印刷状態更新では expireAt は変えられない（status/printedAt/printCount のみ）
+// ・masters：期限切れリストの配信。中身は暗号化済み。端末は読取のみ、書込は母艦のみ
+// ・devices：端末の状況（未送信・要確認の件数、端末の時刻）。在庫の中身は含まない。端末は書込のみ、読取・削除は母艦のみ
 // ※メールアドレスは Firebase コンソールで作成したものに置き換える
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -49,6 +51,53 @@ service cloud.firestore {
         && d.status == 'unprinted'
         && d.receivedAt == request.time
         && validExpireAt(d.expireAt);
+    }
+
+    // 端末の状況報告の形をチェック（lastSeen はサーバー時刻。deviceTime は端末の時計＝ずれの確認用）
+    function validDevice(d, deviceId) {
+      return d.keys().hasOnly(['schemaVersion', 'deviceId', 'name', 'appVersion', 'pending', 'rejected', 'deviceTime', 'lastSeen'])
+        && d.keys().hasAll(['schemaVersion', 'deviceId', 'name', 'appVersion', 'pending', 'rejected', 'deviceTime', 'lastSeen'])
+        && d.schemaVersion == 1
+        && d.deviceId == deviceId && deviceId.size() <= 64
+        && d.name is string && d.name.size() <= 20
+        && d.appVersion is string && d.appVersion.size() <= 20
+        && d.pending is int && d.pending >= 0 && d.pending <= 100000
+        && d.rejected is int && d.rejected >= 0 && d.rejected <= 100000
+        && d.deviceTime is timestamp
+        && d.lastSeen == request.time;
+    }
+
+    // 期限切れリスト（母艦が書く）の形をチェック。見出し expired と分割 expired-1〜expired-20
+    function validMasterMeta(d) {
+      return d.keys().hasOnly(['schemaVersion', 'rev', 'parts', 'enc', 'updatedAt'])
+        && d.keys().hasAll(['schemaVersion', 'rev', 'parts', 'enc', 'updatedAt'])
+        && d.schemaVersion == 1
+        && d.rev is string && d.rev.size() > 0 && d.rev.size() <= 40
+        && d.parts is int && d.parts >= 1 && d.parts <= 20
+        && validEnc(d.enc)
+        && d.updatedAt == request.time;
+    }
+    function validMasterPart(d, docId) {
+      return d.keys().hasOnly(['schemaVersion', 'rev', 'part', 'enc'])
+        && d.keys().hasAll(['schemaVersion', 'rev', 'part', 'enc'])
+        && d.schemaVersion == 1
+        && d.rev is string && d.rev.size() > 0 && d.rev.size() <= 40
+        && d.part is int && d.part >= 1 && d.part <= 20
+        && docId == 'expired-' + string(d.part)
+        && validEnc(d.enc);
+    }
+
+    match /masters/{docId} {
+      allow read: if isTerminal() || isMother();
+      allow create, update: if isMother()
+        && ((docId == 'expired' && validMasterMeta(request.resource.data))
+            || validMasterPart(request.resource.data, docId));
+      allow delete: if isMother();
+    }
+
+    match /devices/{deviceId} {
+      allow create, update: if isTerminal() && validDevice(request.resource.data, deviceId);
+      allow read, delete: if isMother();
     }
 
     match /sheets/{sheetId} {
