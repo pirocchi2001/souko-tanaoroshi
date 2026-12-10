@@ -2,8 +2,8 @@
 // （app/firestore/auth を別ファイルにすると内部の登録表が分かれて動かないため1本にする）
 export { initializeApp } from 'firebase/app';
 export {
-  initializeFirestore, getFirestore, memoryLocalCache, doc, setDoc, updateDoc, deleteDoc,
-  collection, query, where, orderBy, onSnapshot, serverTimestamp, increment, Timestamp,
+  initializeFirestore, getFirestore, memoryLocalCache, doc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, writeBatch,
+  collection, query, where, orderBy, limit, onSnapshot, serverTimestamp, increment, Timestamp,
 } from 'firebase/firestore';
 export {
   getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, setPersistence, indexedDBLocalPersistence,
