@@ -1,13 +1,13 @@
 rules_version = '2';
 
-// 倉庫棚卸しシステム Firestore セキュリティルール（暗号化版 schemaVersion 2）
-// ・端末用・母艦用の2アカウント（メール/パスワード認証）で権限を分ける
-// ・在庫の中身（担当・場所・明細）は端末で暗号化済み。平文で置けるのは
-//   棚ID・端末ID・暗号データ・状態・受信日時・削除予定日時(expireAt)だけ（それ以外の項目は拒否）
+// 倉庫棚卸しシステム Firestore セキュリティルール（v1.8.0・案A：暗号化なし、Firebaseログインのみ）
+// ・ログイン必須。端末用・母艦用の2アカウント（メール/パスワード認証）で権限を分ける
+//     端末用：棚データ・端末の状況を「書く」だけ（自分の送った棚も含め、読めない）。期限切れリストは読取のみ
+//     母艦用：棚データ・端末の状況を「読む・削除する」。印刷状態の更新と、期限切れリストの配信（書込）
+// ・棚データ（担当・場所・JAN・数量・期限切れ）は平文。決めた項目以外は拒否し、型と大きさを検査する
 // ・expireAt は受信から約25日後。母艦がログイン時に期限切れを削除する（TTL は Blaze 化した場合のみ。README参照）
 // ・母艦の印刷状態更新では expireAt は変えられない（status/printedAt/printCount のみ）
-// ・masters：期限切れリストの配信。中身は暗号化済み。端末は読取のみ、書込は母艦のみ
-// ・devices：端末の状況（未送信・要確認の件数、端末の時刻）。在庫の中身は含まない。端末は書込のみ、読取・削除は母艦のみ
+// ・v1.7 までの暗号化データ（schemaVersion 2）は、母艦が読み取り・削除できる（read/delete は形を問わない）
 // ※メールアドレスは Firebase コンソールで作成したものに置き換える
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -22,17 +22,11 @@ service cloud.firestore {
         && request.auth.token.email == 'bokan@example.com';
     }
 
-    function validEnc(e) {
-      return e is map
-        && e.keys().hasOnly(['v', 'alg', 'kid', 'iv', 'ct'])
-        && e.keys().hasAll(['v', 'alg', 'kid', 'iv', 'ct'])
-        && e.v == 1 && e.alg == 'A256GCM'
-        && e.kid is string && e.kid.size() > 0 && e.kid.size() <= 32
-        && e.iv is string && e.iv.size() == 16
-        && e.ct is string && e.ct.size() > 0 && e.ct.size() <= 900000;
+    function shortStr(v, n) {
+      return v is string && v.size() <= n;
     }
 
-    // 自動削除の予定日時（TTL ポリシーの対象項目）。端末が「送信時刻＋25日」を入れて送る。
+    // 自動削除の予定日時。端末が「送信時刻＋25日」を入れて送る。
     // 端末の時計ずれを見込んで、受信時刻の20〜30日後の範囲なら受け付ける
     function validExpireAt(t) {
       return t is timestamp
@@ -40,14 +34,23 @@ service cloud.firestore {
         && t < request.time + duration.value(30, 'd');
     }
 
-    // 端末から届く棚データの形をチェック
+    // 端末から届く棚データ（schemaVersion 3）の形をチェック
+    // items は [{ jan, qty, expired }, ...]。1棚 3000 品目まで（1文書 1MiB の上限より十分小さい）
+    // ※ルールでは配列の各要素までは検査できないため、要素の形は母艦側で扱う時に確認する
     function validSheet(d, sheetId) {
-      return d.keys().hasOnly(['schemaVersion', 'sheetId', 'deviceId', 'enc', 'status', 'receivedAt', 'expireAt'])
-        && d.keys().hasAll(['schemaVersion', 'sheetId', 'deviceId', 'enc', 'status', 'receivedAt', 'expireAt'])
-        && d.schemaVersion == 2
-        && d.sheetId == sheetId
-        && d.deviceId is string && d.deviceId.size() <= 64
-        && validEnc(d.enc)
+      return d.keys().hasOnly(['schemaVersion', 'sheetId', 'deviceId', 'staffNo', 'dpt', 'gondola', 'shelf',
+                               'items', 'itemCount', 'expiredCount', 'createdAtDevice', 'status', 'receivedAt', 'expireAt'])
+        && d.keys().hasAll(['schemaVersion', 'sheetId', 'deviceId', 'staffNo', 'dpt', 'gondola', 'shelf',
+                            'items', 'itemCount', 'expiredCount', 'createdAtDevice', 'status', 'receivedAt', 'expireAt'])
+        && d.schemaVersion == 3
+        && d.sheetId == sheetId && sheetId.size() <= 64
+        && shortStr(d.deviceId, 64)
+        && shortStr(d.staffNo, 20) && d.staffNo.size() > 0
+        && shortStr(d.dpt, 20) && shortStr(d.gondola, 20) && shortStr(d.shelf, 20)
+        && d.items is list && d.items.size() > 0 && d.items.size() <= 3000
+        && d.itemCount is int && d.itemCount == d.items.size()
+        && d.expiredCount is int && d.expiredCount >= 0 && d.expiredCount <= d.itemCount
+        && shortStr(d.createdAtDevice, 40)
         && d.status == 'unprinted'
         && d.receivedAt == request.time
         && validExpireAt(d.expireAt);
@@ -59,32 +62,34 @@ service cloud.firestore {
         && d.keys().hasAll(['schemaVersion', 'deviceId', 'name', 'appVersion', 'pending', 'rejected', 'deviceTime', 'lastSeen'])
         && d.schemaVersion == 1
         && d.deviceId == deviceId && deviceId.size() <= 64
-        && d.name is string && d.name.size() <= 20
-        && d.appVersion is string && d.appVersion.size() <= 20
+        && shortStr(d.name, 20)
+        && shortStr(d.appVersion, 20)
         && d.pending is int && d.pending >= 0 && d.pending <= 100000
         && d.rejected is int && d.rejected >= 0 && d.rejected <= 100000
         && d.deviceTime is timestamp
         && d.lastSeen == request.time;
     }
 
-    // 期限切れリスト（母艦が書く）の形をチェック。見出し expired と分割 expired-1〜expired-20
+    // 期限切れリスト（母艦が書く。schemaVersion 2・平文）。見出し expired と分割 expired-1〜expired-20
     function validMasterMeta(d) {
-      return d.keys().hasOnly(['schemaVersion', 'rev', 'parts', 'enc', 'updatedAt'])
-        && d.keys().hasAll(['schemaVersion', 'rev', 'parts', 'enc', 'updatedAt'])
-        && d.schemaVersion == 1
+      return d.keys().hasOnly(['schemaVersion', 'rev', 'parts', 'fileName', 'count', 'publishedAt', 'updatedAt'])
+        && d.keys().hasAll(['schemaVersion', 'rev', 'parts', 'fileName', 'count', 'publishedAt', 'updatedAt'])
+        && d.schemaVersion == 2
         && d.rev is string && d.rev.size() > 0 && d.rev.size() <= 40
         && d.parts is int && d.parts >= 1 && d.parts <= 20
-        && validEnc(d.enc)
+        && shortStr(d.fileName, 200)
+        && d.count is int && d.count >= 1 && d.count <= 800000
+        && d.publishedAt is int
         && d.updatedAt == request.time;
     }
     function validMasterPart(d, docId) {
-      return d.keys().hasOnly(['schemaVersion', 'rev', 'part', 'enc'])
-        && d.keys().hasAll(['schemaVersion', 'rev', 'part', 'enc'])
-        && d.schemaVersion == 1
+      return d.keys().hasOnly(['schemaVersion', 'rev', 'part', 'jans'])
+        && d.keys().hasAll(['schemaVersion', 'rev', 'part', 'jans'])
+        && d.schemaVersion == 2
         && d.rev is string && d.rev.size() > 0 && d.rev.size() <= 40
         && d.part is int && d.part >= 1 && d.part <= 20
         && docId == 'expired-' + string(d.part)
-        && validEnc(d.enc);
+        && d.jans is string && d.jans.size() > 0 && d.jans.size() <= 520000 && d.jans.size() % 13 == 0;
     }
 
     match /masters/{docId} {
@@ -114,11 +119,11 @@ service cloud.firestore {
                              .hasOnly(['status', 'printedAt', 'printCount'])
                         && request.resource.data.status in ['unprinted', 'printed']);
 
-      // 閲覧・削除は母艦のみ（端末は他人のデータを読めない）
+      // 閲覧・削除は母艦のみ（端末は自分や他の端末のデータを読めない）
       allow read, delete: if isMother();
     }
 
-    // それ以外はすべて拒否
+    // それ以外はすべて拒否（未ログインは何もできない）
     match /{document=**} {
       allow read, write: if false;
     }
