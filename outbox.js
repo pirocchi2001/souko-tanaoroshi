@@ -14,12 +14,12 @@ import {
 
 // ---- 設定は firebase-config.js（母艦と共通）を書き換える ----
 import { FIREBASE_CONFIG } from './firebase-config.js';
-import { loadSavedKey, encryptJSON } from './crypto.js';
 import { measureClockSkew, describeSkew, CLOCK_BLOCK_MS, CLOCK_MSG } from './clock.js';
 import { MASTER_COLLECTION, MASTER_DOC, partId } from './master-sync.js';
 const SCHEMA_VERSION = 1;
 const SEND_TIMEOUT_MS = 15000;
-const KEEP_SENT_DAYS = 7;
+// 送信済みの棚は端末に1日だけ残す（再確認・PDF用）。私物スマホにも長く残さない（合意案5、v1.8.0で7日→1日）
+export const KEEP_SENT_DAYS = 1;
 // クラウド上の棚データは受信から25日で自動削除（Firestore の TTL ポリシーが expireAt を見て消す）
 export const CLOUD_KEEP_DAYS = 25;
 
@@ -76,15 +76,26 @@ export async function listOutbox() {
 }
 
 // ---- 送信方式（差し替え可能） ----
-// クラウドに置く形：中身（担当・場所・明細）はすべて暗号化。平文は棚ID・端末ID・状態・受信日時・削除予定日時だけ
+// クラウドに置く形（schemaVersion 3。v1.8.0 から暗号化なし＝案A）：
+//   棚ID・端末ID・担当・場所・明細・件数・端末での作成時刻・状態・受信日時・削除予定日時
+// 読めるのは母艦用アカウントだけ（firestore.rules。端末用アカウントは書込のみ）
 // expireAt は送信のたびに「今から25日後」で作り直す（再送すれば期限も延びる）。
 // サーバー側（firestore.rules）で「受信時刻の20〜30日後」に収まっているかを検査する
+export const SHEET_SCHEMA = 3;
 export async function buildPayload(sheet) {
-  const k = await loadSavedKey();
-  if (!k) throw Object.assign(new Error('暗号キーが未設定です（設定画面で入力してください）'), { code: 'need-key' });
-  const { sheetId, deviceId, schemaVersion, ...secret } = sheet;
   return {
-    schemaVersion: 2, sheetId, deviceId, enc: await encryptJSON(k, secret, sheetId), status: 'unprinted',
+    schemaVersion: SHEET_SCHEMA,
+    sheetId: sheet.sheetId,
+    deviceId: sheet.deviceId,
+    staffNo: String(sheet.staffNo ?? ''),
+    dpt: String(sheet.dpt ?? ''),
+    gondola: String(sheet.gondola ?? ''),
+    shelf: String(sheet.shelf ?? ''),
+    items: sheet.items.map((it) => ({ jan: String(it.jan), qty: Number(it.qty), expired: !!it.expired })),
+    itemCount: sheet.items.length,
+    expiredCount: sheet.items.filter((it) => it.expired).length,
+    createdAtDevice: String(sheet.createdAtDevice || ''),
+    status: 'unprinted',
     expireAt: Timestamp.fromMillis(Date.now() + CLOUD_KEEP_DAYS * 86400000),
   };
 }
@@ -129,8 +140,9 @@ function withTimeout(p, ms) {
 
 // ---- 未送信分をまとめて送る ----
 let flushing = false;
+let wiped = false; // 全消去の後は、再起動するまで送信・報告をしない
 export async function flush() {
-  if (flushing || !navigator.onLine) return { skipped: true };
+  if (wiped || flushing || !navigator.onLine) return { skipped: true };
   flushing = true;
   const summary = { sent: 0, failed: 0, rejected: 0 };
   try {
@@ -156,7 +168,7 @@ export async function flush() {
         } else {
           await put({ ...rec, attempts: rec.attempts + 1, errCode: e.code || '', lastError: e.message || String(e) });
           summary.failed++;
-          if (e.code === 'need-login' || e.code === 'need-key') break;
+          if (e.code === 'need-login') break;
         }
       }
     }
@@ -211,7 +223,7 @@ let hbLast = { at: 0, key: '' };
 let deviceInfo = { name: '', appVersion: '' };
 export function setDeviceInfo(info) { deviceInfo = { ...deviceInfo, ...info }; hbLast.key = ''; }
 export async function heartbeat(force = false) {
-  if (!navigator.onLine || !deviceId) return false;
+  if (wiped || !navigator.onLine || !deviceId) return false;
   const all = await getAll();
   const pending = all.filter((r) => r.state === 'pending').length;
   const rejected = all.filter((r) => r.state === 'rejected').length;
@@ -230,11 +242,43 @@ export async function heartbeat(force = false) {
   return true;
 }
 
-// 期限切れリスト（母艦が暗号化して配信したもの）の文書を取る。見出しが無ければ null
+// 期限切れリスト（母艦が配信したもの）の文書を取る。見出しが無ければ null
 export async function fetchMasterDocs() {
   if (!navigator.onLine || !(await canUseCloud())) return { skipped: true };
   const meta = await withTimeout(IO.getMaster(MASTER_DOC), SEND_TIMEOUT_MS);
   return { meta, getPart: (i) => withTimeout(IO.getMaster(partId(i)), SEND_TIMEOUT_MS) };
+}
+
+// ---- この端末の棚卸しデータを全消去（本番後、私物スマホなどで使う） ----
+// 消すもの：端末内DB（作業中の棚・未送信／送信済み・期限切れリスト・設定・端末ID）、ログイン状態、デモ用の保存値。
+// 消さないもの：アプリ本体（オフライン起動用のキャッシュ）。
+// 戻り値：{ ok, left } left は消去後に確認して残っていたもの（空なら完了）
+export async function wipeDevice({ closeDB, demo = false } = {}) {
+  wiped = true;
+  const left = [];
+  if (!demo) {
+    try { await signOut(auth); } catch (e) { left.push('ログイン状態（' + (e.code || e.message) + '）'); }
+  }
+  if (closeDB) await closeDB();
+  const delDb = (name) => new Promise((res) => {
+    let r;
+    try { r = indexedDB.deleteDatabase(name); } catch (e) { res(false); return; }
+    const t = setTimeout(() => res(false), 8000); // 他のタブが開いたままだと止まるため
+    r.onsuccess = () => { clearTimeout(t); res(true); };
+    r.onerror = () => { clearTimeout(t); res(false); };
+    r.onblocked = () => {}; // 他のタブが閉じるのを待つ（8秒まで）
+  });
+  if (!(await delDb('tanaoroshi'))) left.push('端末内の棚卸しデータ（ほかのタブで開いていれば閉じてください）');
+  if (!demo) await delDb('firebaseLocalStorageDb'); // ログイン状態の保存先（signOut 済みなら空）
+  // 同じ github.io の他のアプリの値は消さない（tanaoroshi で始まるものだけ）
+  try { for (const k of Object.keys(localStorage)) if (k.startsWith('tanaoroshi')) localStorage.removeItem(k); } catch (e) {}
+  try { sessionStorage.clear(); } catch (e) {}
+  // 確認：DBが本当に空になったか
+  if (indexedDB.databases) {
+    try { const names = (await indexedDB.databases()).map((d) => d.name); if (names.includes('tanaoroshi') && !left.length) left.push('端末内の棚卸しデータ'); } catch (e) {}
+  }
+  if (!demo && auth.currentUser) left.push('ログイン状態');
+  return { ok: !left.length, left };
 }
 
 // 送信のきっかけ：起動時・回線復帰時・アプリが前面に戻った時（iOSはBackground Sync非対応のため）

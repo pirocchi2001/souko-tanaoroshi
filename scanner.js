@@ -48,45 +48,6 @@ async function createDetector(formats = ['ean_13', 'upc_a']) {
   return new api.BarcodeDetector({ formats });
 }
 
-// ---- 初期設定用のQRコードを読む（設定画面から。棚卸しの読取とは別のカメラ・別の読取部品） ----
-// accept(text) が true を返したコードで確定。戻り値 { result: Promise<string>, stop() }
-export function scanQr(videoEl, accept) {
-  let qrStream = null, qrTimer = null, stopped = false, rejectFn = null;
-  const stop = () => {
-    stopped = true; clearTimeout(qrTimer);
-    if (qrStream) qrStream.getTracks().forEach((t) => t.stop());
-    qrStream = null; videoEl.srcObject = null;
-    if (rejectFn) rejectFn(Object.assign(new Error('中止しました'), { code: 'aborted' }));
-  };
-  const result = new Promise(async (resolve, reject) => {
-    rejectFn = reject;
-    try {
-      const det = await createDetector(['qr_code']);
-      qrStream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } });
-      if (stopped) { qrStream.getTracks().forEach((t) => t.stop()); return; }
-      videoEl.srcObject = qrStream; videoEl.setAttribute('playsinline', ''); videoEl.muted = true;
-      await videoEl.play();
-      const cv = document.createElement('canvas'); const cx = cv.getContext('2d', { willReadFrequently: true });
-      const tick = async () => {
-        if (stopped) return;
-        try {
-          if (videoEl.readyState >= 2 && videoEl.videoWidth) {
-            cv.width = videoEl.videoWidth; cv.height = videoEl.videoHeight;
-            cx.drawImage(videoEl, 0, 0);
-            const codes = await det.detect(cv);
-            cx.clearRect(0, 0, cv.width, cv.height); // 読んだ画像を残さない
-            const hit = codes.map((c) => c.rawValue).find((v) => accept(v));
-            if (hit && !stopped) { rejectFn = null; stop(); resolve(hit); return; }
-          }
-        } catch (e) { /* 1フレームの失敗は無視 */ }
-        qrTimer = setTimeout(tick, 200);
-      };
-      tick();
-    } catch (e) { rejectFn = null; stop(); reject(e); }
-  });
-  return { result, stop };
-}
-
 // 開始。handler(result) は { ok:true, jan } または { ok:false, raw, reason } を受け取る
 export async function startScanner(videoEl, handler) {
   video = videoEl;

@@ -39,6 +39,13 @@ export function openDB() {
   return dbPromise;
 }
 
+// 全消去の前に接続を閉じる（開いたままだと削除が止まる）
+export async function closeDB() {
+  if (!dbPromise) return;
+  try { (await dbPromise).close(); } catch (e) {}
+  dbPromise = null;
+}
+
 // 1つ以上のストアにまたがる処理を1トランザクションで実行（全部成功か全部失敗）
 export async function run(storeNames, mode, fn) {
   const db = await openDB();

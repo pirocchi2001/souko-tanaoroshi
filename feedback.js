@@ -31,7 +31,7 @@ function tone(freq, start, dur, vol = 0.25) {
   o.stop(t + dur + 0.02);
 }
 
-const vibrate = (p) => { try { navigator.vibrate && navigator.vibrate(p); } catch (e) {} };
+export const vibrate = (p) => { try { navigator.vibrate && navigator.vibrate(p); } catch (e) {} };
 
 // 全画面フラッシュ（CSS: #flash { position:fixed; inset:0; pointer-events:none; opacity:0; transition:opacity .25s; z-index:999 }）
 function flash(color, ms) {
