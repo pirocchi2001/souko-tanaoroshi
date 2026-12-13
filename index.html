@@ -56,7 +56,6 @@
   #againBtn { flex:1.6; font-weight:700; }
   #againBtn small { display:block; font-size:11px; font-weight:400; color:var(--sub); font-family:ui-monospace,Menlo,monospace; }
   #manualBtn { flex:1; }
-  #qrVideo { width:100%; aspect-ratio:1/1; object-fit:cover; background:#000; border-radius:12px; display:block; }
   .clockErr { background:#fdecea; color:var(--red); font-weight:700; }
   #sumBar { display:flex; justify-content:space-between; padding:8px 14px; font-size:14px; background:#fff; border-bottom:1px solid var(--line); }
   #items { flex:1; overflow:auto; background:#fff; }
@@ -85,6 +84,15 @@
   #updateBar { display:none; position:fixed; left:12px; right:12px; bottom:calc(12px + env(safe-area-inset-bottom)); background:var(--navy); color:#fff; border-radius:12px; padding:10px 12px; z-index:60; align-items:center; gap:10px; }
   #updateBar.on { display:flex; }
   #updateBar span { flex:1; font-size:14px; }
+  /* 期限切れの全画面警告 */
+  #m-expired { background:#c62828; align-items:center; z-index:70; animation:xpBlink 1s steps(2) infinite; }
+  @keyframes xpBlink { 50% { background:#e53935; } }
+  #xpBox { width:100%; max-width:560px; padding:24px 20px calc(24px + env(safe-area-inset-bottom)); color:#fff; text-align:center; }
+  #xpIcon { font-size:84px; line-height:1; }
+  #xpTitle { font-size:34px; font-weight:900; margin:10px 0 14px; }
+  #xpJan { font-family:ui-monospace,Menlo,monospace; font-size:24px; letter-spacing:1px; background:#0003; border-radius:10px; padding:8px; }
+  #xpText { font-size:17px; margin:16px 0 28px; line-height:1.6; }
+  #xpOk { width:100%; padding:22px; font-size:24px; font-weight:900; background:#fff; color:#c62828; box-shadow:none; border-radius:16px; }
   table.mini { width:100%; border-collapse:collapse; font-size:13px; }
   table.mini td { padding:6px 4px; border-bottom:1px solid #eef0f3; }
 </style>
@@ -169,11 +177,6 @@
 <!-- 設定 -->
 <section class="screen" id="s-settings">
   <div class="bar"><h1>設定</h1><button id="setBack">戻る</button></div>
-  <div class="card" id="qrSetupCard">
-    <h2>QRで初期設定（おすすめ）</h2>
-    <div class="muted">母艦の「端末の初期設定」に出るQRを読むと、端末ログインと暗号キー（合言葉）の設定をまとめて行います。パスワードはこの端末に保存しません。</div>
-    <div style="height:10px"></div><button class="primary" id="qrSetupBtn" style="width:100%">QRを読み取る</button>
-  </div>
   <div class="card">
     <h2>端末ログイン</h2>
     <div id="loginState" class="muted"></div>
@@ -185,16 +188,8 @@
     <button id="logoutBtn" class="danger" style="width:100%;display:none;margin-top:8px">ログアウト</button>
   </div>
   <div class="card">
-    <h2>暗号キー（合言葉）</h2>
-    <div class="muted">在庫データは端末で暗号化してから送ります。母艦にも同じ合言葉を入れてください。<b>忘れると送ったデータが誰にも読めなくなります。</b></div>
-    <div id="keyState" class="muted" style="margin-top:8px"></div>
-    <label>合言葉（8文字以上）</label><input id="kPass" type="text" data-secret autocomplete="off">
-    <label>もう一度</label><input id="kPass2" type="text" data-secret autocomplete="off">
-    <div style="height:10px"></div><button class="primary" id="kSave" style="width:100%">この合言葉を設定</button>
-  </div>
-  <div class="card">
     <h2>期限切れリスト</h2>
-    <div class="muted">母艦が配信したリストを、起動時・電波が戻った時に自動で受け取ります（暗号化されたまま届き、この端末で復号します）。</div>
+    <div class="muted">母艦が配信したリストを、起動時・電波が戻った時に自動で受け取ります（端末ログインが必要です）。</div>
     <div id="mCloud" class="muted" style="margin-top:8px"></div>
     <div style="height:8px"></div><button id="mSync" style="width:100%">母艦のリストを今すぐ受け取る</button>
     <h2 style="margin-top:16px">ファイルから読み込む（母艦から受け取れない時）</h2>
@@ -210,6 +205,21 @@
   <div class="card"><h2>この端末</h2>
     <label>端末の番号（母艦の「端末の状況」に表示。例：3）</label><input id="devName" maxlength="20" autocomplete="off">
     <div class="muted" id="devInfo" style="margin-top:8px"></div></div>
+  <div class="card" id="wipeCard">
+    <h2>この端末の棚卸しデータを全消去</h2>
+    <div class="muted">本番後（1/23〜）に、私物スマホなどで使います。作業中の棚・送信状況（未送信・送信済み）・期限切れリスト・この端末の設定・ログイン状態をこの端末から消します。母艦に届いたデータは消えません。送信済みの棚は、消去しなくても送信から1日で自動的に消えます。</div>
+    <div style="height:10px"></div><button class="danger" id="wipeBtn" style="width:100%">この端末の棚卸しデータを全消去</button>
+  </div>
+</section>
+
+<!-- 全消去の完了 -->
+<section class="screen" id="s-wiped">
+  <div class="bar"><h1>全消去</h1></div>
+  <div class="card">
+    <h2><span id="wipedState" class="badge sent">消去が完了しました</span></h2>
+    <div id="wipedMsg" class="muted" style="white-space:pre-line;margin-top:8px"></div>
+  </div>
+  <div class="pad"><button id="wipedReload" style="width:100%">アプリを開き直す</button></div>
 </section>
 
 <!-- 数量入力 -->
@@ -260,12 +270,14 @@
   <button class="danger" id="xDiscard" style="width:100%">この棚の作業を破棄する</button>
 </div></div>
 
-<!-- 初期設定QRの読取 -->
-<div class="modal" id="m-qrscan"><div class="sheet">
-  <h3>母艦の初期設定QRを読み取る</h3>
-  <video id="qrVideo" playsinline muted></video>
-  <div class="muted" id="qrMsg" style="min-height:20px;margin:8px 0">QRコードを枠いっぱいに映してください</div>
-  <button id="qrCancel" style="width:100%">やめる</button>
+
+<!-- 期限切れの全画面警告（「確認しました」を押すまで閉じない） -->
+<div class="modal" id="m-expired" role="alertdialog" aria-modal="true" aria-labelledby="xpTitle"><div id="xpBox">
+  <div id="xpIcon">⚠</div>
+  <div id="xpTitle">期限切れ商品です</div>
+  <div id="xpJan"></div>
+  <div id="xpText">期限切れリストにある商品です。<br>決められた対応（売場から外す等）をしてください。</div>
+  <button id="xpOk">確認しました</button>
 </div></div>
 
 <!-- 確認ダイアログ -->
