@@ -119,17 +119,17 @@
   .dst.ok{background:#e7f5e4;color:#2f7a22}.dst.warn{background:#fdf3d6;color:#8a6400}.dst.bad{background:#fde8ea;color:var(--red)}
   #devTable tr.bad td:first-child{box-shadow:4px 0 0 var(--red) inset}
   #devTable tr.warn td:first-child{box-shadow:4px 0 0 var(--yellow) inset}
-  /* 期限切れリスト配信・初期設定QR */
-  #dlgMaster,#dlgSetup{width:min(560px,94vw)}
-  #dlgMaster label,#dlgSetup label{display:block;font-size:13px;color:var(--sub);margin-top:10px}
-  #dlgMaster select,#dlgSetup input{width:100%;margin-top:4px}
-  #dlgSetup input{padding:8px 10px;border:1px solid #c5ced8;border-radius:7px;font:inherit}
+  /* 期限切れリスト配信 */
+  #dlgMaster{width:min(560px,94vw)}
+  #dlgMaster label{display:block;font-size:13px;color:var(--sub);margin-top:10px}
+  #dlgMaster select{width:100%;margin-top:4px}
   .now{background:#f4f7fa;border-radius:8px;padding:9px 12px;font-size:13px;line-height:1.6;margin:8px 0}
   .msg{font-size:13px;white-space:pre-line;min-height:1.4em;margin-top:8px}
   .msg.err{color:var(--red)}
-  .nophoto{background:var(--red);color:white;font-weight:800;font-size:18px;text-align:center;border-radius:9px;padding:10px;margin-bottom:10px}
-  #suQr{width:300px;height:300px;image-rendering:pixelated;margin:4px auto;display:block}
-  #suCount{text-align:center;font-size:15px;font-weight:700;margin:4px 0 8px}
+  .badge.legacy{background:#5f6b78}
+  #idleBar{display:none;position:fixed;left:50%;top:12px;transform:translateX(-50%);background:#fff3e0;color:#8a4b00;border:1px solid #f0c58a;border-radius:10px;padding:10px 16px;font-size:14px;font-weight:700;z-index:20;box-shadow:0 4px 16px #0002}
+  #idleBar.on{display:block}
+  #loginInfo{font-size:13px;color:#8a4b00;background:#fff3e0;border-radius:8px;padding:8px 10px;margin:0 0 12px;display:none}
   #toast{position:fixed;left:50%;bottom:30px;transform:translateX(-50%);background:var(--ink);color:white;padding:12px 20px;border-radius:8px;font-size:15px;opacity:0;transition:opacity .3s;pointer-events:none;max-width:90%}
   #toast.show{opacity:.96}
   /* ウインドウを狭めても崩れないように：文字とボタンを縮め、入りきらなければ折り返す */
@@ -175,7 +175,7 @@
     <div class="head-right">
       <div class="tools">
         <div class="row1"><label style="font-size:13px;color:var(--sub)">受信日 <input type="date" id="day"></label><span id="conn" class="conn">接続確認中</span></div>
-        <div class="row2"><span id="who"></span><button id="masterBtn" style="display:none" title="期限切れリスト（Excel/CSV）を暗号化して全端末へ配信">期限切れリスト配信</button><button id="setupBtn" style="display:none" title="端末のログインと暗号キーをQRで設定">端末の初期設定</button><button id="keyBtn" style="display:none">暗号キー</button><button id="logoutBtn" style="display:none">ログアウト</button></div>
+        <div class="row2"><span id="who"></span><button id="masterBtn" style="display:none" title="期限切れリスト（Excel/CSV）を全端末へ配信">期限切れリスト配信</button><button id="logoutBtn" style="display:none">ログアウト</button></div>
       </div>
       <button class="qr" id="qrBtn" title="端末用のQRコードを大きく表示">
         <img id="qrImg" alt="端末用QRコード">
@@ -188,6 +188,7 @@
 <div id="loginView" style="display:none">
   <form id="login">
     <h3 style="margin-top:0">母艦ログイン</h3>
+    <div id="loginInfo"></div>
     <label>メールアドレス<input type="email" id="email" autocomplete="username" required></label>
     <label>パスワード<input type="password" id="pass" autocomplete="current-password" required></label>
     <div class="err" id="loginErr"></div>
@@ -227,6 +228,7 @@
     </div>
     <div class="foot">
       <span id="counts"></span><span id="cleanInfo" style="font-size:12px"></span><span class="sp"></span>
+      <button class="danger" id="legacyBtn" style="display:none" title="v1.7 までの暗号化したデータ（テスト用）。この版では読めません">旧形式（暗号化）のデータを削除</button>
       <button id="csvBtn">表示中をCSV出力</button>
     </div>
     </div>
@@ -286,14 +288,6 @@
     <button class="danger" id="delYes">削除する</button>
   </div>
 </dialog>
-<dialog id="dlgKey">
-  <h3>暗号キー（合言葉）</h3>
-  <p style="font-size:13px;color:#555;margin:0 0 8px">端末と同じ合言葉を入れると、受信データを読めるようになります。合言葉はこのPCに保存されず、作った鍵だけが保存されます。</p>
-  <div id="keyNow" style="font-size:13px;margin-bottom:8px"></div>
-  <input type="password" id="keyPass" placeholder="合言葉（8文字以上）" style="width:100%;padding:8px;font-size:15px" autocomplete="off">
-  <div id="keyErr" style="color:var(--red);font-size:13px;min-height:1.4em;margin-top:6px"></div>
-  <div class="btns"><button id="keyCancel">閉じる</button><button class="primary" id="keySave">設定</button></div>
-</dialog>
 <dialog id="dlgQr">
   <h3>端末（スマホ）で開く</h3>
   <img id="qrBig" alt="端末用QRコード">
@@ -302,13 +296,13 @@
     <li>スマホのカメラでQRコードを読み取って開く</li>
     <li><b>iPhone</b>：Safariの共有ボタン →「ホーム画面に追加」→ 追加したアイコンから起動</li>
     <li><b>Android</b>：Chromeのメニュー →「アプリをインストール」</li>
-    <li>初回だけWi-Fi圏内で、設定から「端末ログイン」「暗号キー」「期限切れリスト」を入れる</li>
+    <li>初回だけWi-Fi圏内で、設定の「端末ログイン」に端末用のメールアドレスとパスワードを入れる（期限切れリストは自動で届きます）</li>
   </ol>
   <div class="btns"><button id="qrCopy">URLをコピー</button><button class="primary" id="qrClose">閉じる</button></div>
 </dialog>
 <dialog id="dlgMaster">
   <h3>期限切れリストの配信</h3>
-  <p style="font-size:13px;color:#555;margin:0">Excel／CSVを読み込むと、JANの一覧をこのPCで暗号化してクラウドに置きます。各端末は起動時・電波が戻った時に自動で受け取ります（LINE・メールでの配布は不要）。端末側の手動読込も引き続き使えます。</p>
+  <p style="font-size:13px;color:#555;margin:0">Excel／CSVを読み込むと、JANの一覧をクラウドに置きます（読めるのはログインした端末と母艦だけ）。各端末は起動時・電波が戻った時に自動で受け取ります（LINE・メールでの配布は不要）。端末側の手動読込も引き続き使えます。</p>
   <div class="now" id="mstNow">確認中…</div>
   <label>ファイル（.xlsx / .xls / .csv）<input type="file" id="mstFile" accept=".xlsx,.xls,.csv"></label>
   <div id="mstPick" style="display:none">
@@ -316,37 +310,14 @@
     <label>JANの列<select id="mstCol"></select></label>
   </div>
   <div class="msg" id="mstMsg"></div>
-  <div class="btns"><button id="mstClose">閉じる</button><button class="primary" id="mstSend" disabled>暗号化して配信</button></div>
-</dialog>
-<dialog id="dlgSetup">
-  <h3>端末の初期設定QR</h3>
-  <div id="suForm">
-    <p style="font-size:13px;color:#555;margin:0">端末の「設定」→「QRを読み取る」で読むと、端末ログインと暗号キーの設定をまとめて行います。<b>1回に1台</b>。ここで入れた内容はこのPCにもクラウドにも保存しません。</p>
-    <label>端末用アカウントのメールアドレス<input type="text" id="suEmail" autocomplete="off" spellcheck="false" inputmode="email"></label>
-    <label>端末用アカウントのパスワード<input type="password" id="suPass" autocomplete="new-password"></label>
-    <label>合言葉（確認のため、もう一度入れてください）<input type="password" id="suKey" autocomplete="new-password"></label>
-    <label>端末の番号（任意。例：3）<input type="text" id="suName" maxlength="20" autocomplete="off"></label>
-    <div class="msg err" id="suErr"></div>
-    <div class="btns"><button id="suClose">閉じる</button><button class="primary" id="suShow">QRを表示（60秒）</button></div>
-  </div>
-  <div id="suView" style="display:none">
-    <div class="nophoto">撮影しない・画面共有しない</div>
-    <img id="suQr" alt="端末の初期設定QR">
-    <div id="suCount"></div>
-    <ol style="font-size:13px;line-height:1.7;margin:0;padding-left:22px">
-      <li>端末で「設定」→「QRを読み取る」を押し、このQRを映す</li>
-      <li>端末に「初期設定が完了しました」と出たら「消す」を押す</li>
-    </ol>
-    <div class="btns"><button class="primary" id="suWipe">消す（設定が終わった）</button></div>
-  </div>
+  <div class="btns"><button id="mstClose">閉じる</button><button class="primary" id="mstSend" disabled>配信する</button></div>
 </dialog>
 <div id="toast"></div>
+<div id="idleBar"></div>
 <script type="module">
 import { buildSheetPdf } from './pdf-layout.js';
-import { loadSavedKey, saveKeyFromPassphrase, deriveKey, encryptJSON, decryptJSON } from './crypto.js';
-import { packMaster, readMasterMeta, MASTER_DOC, partId } from './master-sync.js';
+import { packMaster, readMasterMeta, isOldMaster, MASTER_DOC, partId } from './master-sync.js';
 import { readBook, sheetNames, scanColumns, extractJans } from './import.js';
-import { encodeSetup, SETUP_SHOW_SEC } from './setup-qr.js';
 
 const $ = (id) => document.getElementById(id);
 const DEMO = new URLSearchParams(location.search).has('demo');
@@ -390,6 +361,18 @@ async function createFirebaseStore() {
       ? { status: 'printed', printedAt: fs.serverTimestamp(), printCount: fs.increment(1) }
       : { status: 'unprinted' }),
     remove: (id) => fs.deleteDoc(fs.doc(db, 'sheets', id)),
+    // v1.7 までの暗号化した棚データ（schemaVersion 2）を、受信日を問わずまとめて削除
+    async removeLegacy() {
+      let n = 0;
+      for (let round = 0; round < 25; round++) {
+        const snap = await fs.getDocs(fs.query(fs.collection(db, 'sheets'), fs.where('schemaVersion', '==', 2), fs.limit(400)));
+        if (snap.empty) break;
+        const b = fs.writeBatch(db); snap.docs.forEach((d) => b.delete(d.ref)); await b.commit();
+        n += snap.size;
+        if (snap.size < 400) break;
+      }
+      return n;
+    },
     // ---- 期限切れリストの配信（masters） ----
     async getMaster(id) { const snap = await fs.getDoc(fs.doc(db, 'masters', id)); return snap.exists() ? snap.data() : null; },
     async publishMaster(pkg, oldParts) {
@@ -428,7 +411,6 @@ async function createFirebaseStore() {
 }
 const CLOUD_KEEP_DAYS = 25; // 端末の outbox.js と同じ（受信から25日）
 
-const demoKeyP = deriveKey('demo1234');
 function createDemoStore() {
   const jan = (b) => { let s = 0; for (let i = 0; i < 12; i++) s += +b[i] * (i % 2 ? 3 : 1); return b + ((10 - (s % 10)) % 10); };
   const now = Date.now();
@@ -446,23 +428,27 @@ function createDemoStore() {
     mk('2210', '07', '3', '1', 9, 0, 20, 'printed'), mk('2210', '07', '3', '2', 12, 3, 26), mk('2210', '07', '3', '2', 13, 3, 31),
     mk('1023', '05', '10', '4', 33, 0, 44, 'printed'), mk('3050', '11', '21', '箱A', 6, 0, 52),
   ];
+  // v1.7 までの暗号化したデータ（テスト用に送られていたもの）の見本：この版では読めない → 「旧形式」と表示して削除できる
+  data.push({ id: 'demo-old1', sheetId: 'demo-old1', schemaVersion: 2, legacySample: true, status: 'unprinted', receivedAt: new Date(now - 70 * 60000), printCount: 0,
+    enc: { v: 1, alg: 'A256GCM', kid: 'oldkey', iv: 'AAAAAAAAAAAAAAAA', ct: 'b2xkLWVuY3J5cHRlZC1kYXRh' } });
   let listener = null;
-  // 本番と同じく、中身を暗号化した形で流す（合言葉 demo1234）
+  // 本番と同じ形（schemaVersion 3・暗号化なし）で流す
   const emit = async () => {
     if (!listener) return;
-    const k = await demoKeyP;
-    const out = await Promise.all(data.map(async (d) => {
-      const { id, sheetId, status, receivedAt, printCount, ...secret } = d;
-      const deviceId = ['demo-a1b2c3d4', 'demo-e5f6a7b8', 'demo-c9d0e1f2'][(+String(id).replace(/\D/g, '') || 0) % 3];
-      return { id, sheetId, status, receivedAt, printCount, schemaVersion: 2, deviceId, enc: await encryptJSON(k, secret, sheetId) };
+    listener(data.map((d) => {
+      if (d.legacySample) { const { legacySample, ...rest } = d; return { ...rest, deviceId: 'demo-a1b2c3d4' }; }
+      const deviceId = ['demo-a1b2c3d4', 'demo-e5f6a7b8', 'demo-c9d0e1f2'][(+String(d.id).replace(/\D/g, '') || 0) % 3];
+      return { schemaVersion: 3, deviceId, ...d };
     }));
-    listener(out);
   };
   // 30秒ごとに新しい受信を模擬
   setInterval(() => { data.unshift(mk('3050', '11', '21', '箱' + String.fromCharCode(65 + (seq % 26)), 5 + (seq % 20), seq % 3 === 0 ? 1 : 0, 0)); emit(); toast('新しいデータを受信しました'); }, 30000);
+  // ログイン状態も模擬（自動ログアウトの確認用。デモのログイン画面は何を入れても通る）
+  let authCb = null;
   return {
-    onAuth: (cb) => cb('デモモード'),
-    login: async () => {}, logout: async () => {},
+    onAuth: (cb) => { authCb = cb; cb('デモモード'); },
+    login: async () => { authCb && authCb('デモモード'); },
+    logout: async () => { authCb && authCb(null); },
     subscribe(day, onData, onStatus) { listener = onData; onStatus(true); emit(); return () => { listener = null; }; },
     async setPrinted(id, printed) {
       const d = data.find((x) => x.id === id);
@@ -470,6 +456,7 @@ function createDemoStore() {
       emit();
     },
     async remove(id) { data = data.filter((x) => x.id !== id); emit(); },
+    async removeLegacy() { const n = data.filter((x) => x.legacySample).length; data = data.filter((x) => !x.legacySample); emit(); return n; },
     // 期限切れリスト・端末の状況は、同じブラウザの端末デモ（index.html?demo）と localStorage で受け渡す
     async getMaster(id) { return demoLoad(DEMO_MASTERS)[id] || null; },
     async publishMaster(pkg, oldParts) {
@@ -502,47 +489,21 @@ function createDemoStore() {
 const DEMO_MASTERS = 'tanaoroshi-demo-masters', DEMO_DEVICES = 'tanaoroshi-demo-devices';
 const demoLoad = (k) => { try { return JSON.parse(localStorage.getItem(k) || '{}'); } catch (e) { return {}; } };
 
-// ===================== 復号 =====================
-let cryptoKey = null;               // 母艦の鍵（デモでは合言葉 demo1234 の鍵）
-const decCache = new Map();          // 同じ暗号文を何度も復号しない
-async function decryptRow(d) {
-  if (!d.enc) return d;              // 旧形式（平文）はそのまま
-  const ck = `${d.id}:${d.enc.iv}:${cryptoKey ? cryptoKey.kid : '-'}`;
-  if (decCache.has(ck)) return { ...d, ...decCache.get(ck) };
-  let plain;
-  if (!cryptoKey) plain = { decryptError: 'キー未設定' };
-  else {
-    try { plain = await decryptJSON(cryptoKey, d.enc, d.sheetId); }
-    catch (e) { plain = { decryptError: e.code === 'wrong-key' ? 'キー違い' : '復号不可' }; }
-  }
-  if (plain.decryptError) plain = { staffNo: '🔒', dpt: '', gondola: '', shelf: '', items: [], itemCount: 0, expiredCount: 0, ...plain };
-  decCache.set(ck, plain);
-  return { ...d, ...plain };
+// ===================== 旧形式（暗号化）のデータ =====================
+// v1.8.0 から棚データは暗号化せずに送る（案A）。v1.7 までに暗号化して送られたデータ（テスト用の想定）は
+// この版では読めないため「旧形式（暗号化）のデータ」として一覧に出し、削除だけできるようにする
+const LEGACY_LABEL = '旧形式（暗号化）のデータ';
+function normalizeRow(d) {
+  if (!d.enc) return { ...d, items: Array.isArray(d.items) ? d.items : [], itemCount: d.itemCount ?? (d.items || []).length, expiredCount: d.expiredCount || 0 };
+  return { ...d, legacy: true, staffNo: '—', dpt: '', gondola: '', shelf: '', items: [], itemCount: 0, expiredCount: 0 };
 }
-
-function showKeyDialog() {
-  $('keyNow').innerHTML = cryptoKey ? `現在の識別子：<b>${esc(cryptoKey.kid.slice(0, 6))}</b>（端末の設定画面と同じなら一致）` : '<b style="color:var(--red)">未設定</b>';
-  $('keyPass').value = ''; $('keyErr').textContent = '';
-  $('dlgKey').showModal();
-}
-$('keyBtn').onclick = showKeyDialog;
-$('keyCancel').onclick = () => $('dlgKey').close();
-$('keySave').onclick = async () => {
-  $('keySave').disabled = true;
-  try {
-    await saveKeyFromPassphrase($('keyPass').value);
-    cryptoKey = await loadSavedKey(); decCache.clear();
-    $('dlgKey').close(); toast('暗号キーを設定しました'); watchDay();
-  } catch (e) { $('keyErr').textContent = e.message; }
-  finally { $('keySave').disabled = false; }
-};
 
 // ===================== 画面 =====================
 let store, unsub = null, rows = [], selId = null, pdfUrl = null, printUrl = null;
 
 function dupKeyCounts(list) {
   const m = new Map();
-  for (const r of list) { if (r.decryptError) continue; const k = [r.dpt, r.gondola, r.shelf].join('|'); m.set(k, (m.get(k) || 0) + 1); }
+  for (const r of list) { if (r.legacy) continue; const k = [r.dpt, r.gondola, r.shelf].join('|'); m.set(k, (m.get(k) || 0) + 1); }
   return m;
 }
 
@@ -573,13 +534,16 @@ function render() {
       <td>${hm(toDate(r.receivedAt))}</td>
       <td>${esc(r.staffNo)}</td><td>${esc(r.dpt)}</td><td>${esc(r.gondola)}</td><td>${esc(r.shelf)}</td>
       <td class="num">${r.itemCount}</td>
-      <td>${r.decryptError ? `<span class="badge exp" style="background:#555">🔒 ${esc(r.decryptError)}</span>` : ''}${r.expiredCount ? `<span class="badge exp">期限切 ${r.expiredCount}</span>` : ''}${dup ? '<span class="badge dup" title="同じDPT・ゴンドラ・棚の受信が複数あります（担当者違いを含む）">重複?</span>' : ''}</td>
+      <td>${r.legacy ? `<span class="badge exp legacy">${LEGACY_LABEL}</span>` : ''}${r.expiredCount ? `<span class="badge exp">期限切 ${r.expiredCount}</span>` : ''}${dup ? '<span class="badge dup" title="同じDPT・ゴンドラ・棚の受信が複数あります（担当者違いを含む）">重複?</span>' : ''}</td>
     </tr>`;
   }).join('') || '<tr><td colspan="8" style="color:#888;padding:20px">該当するデータはありません</td></tr>';
   const un = rows.filter((r) => r.status !== 'printed').length;
   $('counts').textContent = `表示 ${list.length}件／この日の受信 ${rows.length}件（未印刷 ${un}件）`;
   { const [, mm, dd] = $('day').value.split('-'); $('dayLabel').textContent = `${+mm}/${+dd} 受信 ${rows.length}件・未印刷 ${un}件`; }
   document.title = un ? `(${un}) 棚卸し 母艦` : '棚卸し 母艦';
+  const nLegacy = rows.filter((r) => r.legacy).length;
+  $('legacyBtn').style.display = nLegacy ? '' : 'none';
+  $('legacyBtn').textContent = `${LEGACY_LABEL}を削除（この日 ${nLegacy}件）`;
   updateToolbar();
   renderProgress();
 }
@@ -588,9 +552,9 @@ function selected() { return rows.find((r) => r.id === selId) || null; }
 
 function updateToolbar() {
   const r = selected();
-  $('printBtn').disabled = !r || !!r?.decryptError; $('toggleBtn').disabled = !r; $('delBtn').disabled = !r;
+  $('printBtn').disabled = !r || !!r?.legacy; $('toggleBtn').disabled = !r || !!r?.legacy; $('delBtn').disabled = !r;
   if (!r) { $('selInfo').textContent = '左の一覧から選択してください'; return; }
-  if (r.decryptError) { $('selInfo').innerHTML = `<b style="color:var(--red)">このデータは読めません（${esc(r.decryptError)}）</b><br>右上の「暗号キー」で端末と同じ合言葉を設定してください。`; return; }
+  if (r.legacy) { $('selInfo').innerHTML = `<b style="color:var(--red)">${LEGACY_LABEL}です</b>（v1.7 までにテストで送られたもの）。この版では読めません。<br>不要なら「削除」を押してください（下の「${LEGACY_LABEL}を削除」でまとめて消せます）。`; return; }
   $('toggleBtn').textContent = r.status === 'printed' ? '未印刷に戻す' : '印刷済にする';
   $('selInfo').innerHTML = `<b>担当 ${esc(r.staffNo)}／DPT ${esc(r.dpt)}／ゴンドラ ${esc(r.gondola)}／棚 ${esc(r.shelf)}</b><br>
     ${r.itemCount}品目${r.expiredCount ? `・期限切 ${r.expiredCount}` : ''}　受信 ${hm(toDate(r.receivedAt))}${r.printCount ? `　印刷 ${r.printCount}回` : ''}`;
@@ -598,7 +562,7 @@ function updateToolbar() {
 
 function showPdf(r) {
   if (pdfUrl) URL.revokeObjectURL(pdfUrl);
-  if (r.decryptError) { pdfUrl = null; $('pdfFrame').src = 'about:blank'; return; }
+  if (r.legacy) { pdfUrl = null; $('pdfFrame').src = 'about:blank'; return; }
   const doc = buildSheetPdf(r, { jsPDF: window.jspdf.jsPDF });
   pdfUrl = URL.createObjectURL(doc.output('blob'));
   $('pdfFrame').src = pdfUrl + '#zoom=page-width';
@@ -648,7 +612,7 @@ $('toggleBtn').onclick = async () => {
 
 $('delBtn').onclick = () => {
   const r = selected(); if (!r) return;
-  $('dlgDelText').textContent = `担当 ${r.staffNo}／ゴンドラ ${r.gondola}／棚 ${r.shelf}（${r.itemCount}品目・受信 ${hm(toDate(r.receivedAt))}）`;
+  $('dlgDelText').textContent = r.legacy ? `${LEGACY_LABEL}（受信 ${hm(toDate(r.receivedAt))}）` : `担当 ${r.staffNo}／ゴンドラ ${r.gondola}／棚 ${r.shelf}（${r.itemCount}品目・受信 ${hm(toDate(r.receivedAt))}）`;
   $('dlgDel').showModal();
 };
 $('delNo').onclick = () => $('dlgDel').close();
@@ -658,13 +622,23 @@ $('delYes').onclick = async () => {
   try { await store.remove(r.id); selId = null; $('pdfFrame').removeAttribute('src'); toast('削除しました'); }
   catch (e) { toast('削除できませんでした：' + e.message); }
 };
+$('legacyBtn').onclick = async () => {
+  if (!confirm(`${LEGACY_LABEL}を、受信日を問わずすべてクラウドから削除します。\n（v1.7 までにテストで送られたもの。この版では読めません）\n元に戻せません。削除しますか？`)) return;
+  $('legacyBtn').disabled = true;
+  try {
+    const n = await store.removeLegacy();
+    if (selected()?.legacy) { selId = null; $('pdfFrame').removeAttribute('src'); }
+    toast(`${LEGACY_LABEL}を${n}件削除しました`);
+  } catch (e) { toast('削除できませんでした：' + (e.code || e.message)); }
+  finally { $('legacyBtn').disabled = false; }
+};
 
 // 表示中のデータを明細単位でCSV出力（Excelで開けるようBOM付きUTF-8）
 $('csvBtn').onclick = () => {
   const head = ['受信日時', '担当者番号', 'DPT', 'ゴンドラ', '棚/箱', '行', 'JAN', '数量', '期限切', '状態'];
   const lines = [head];
   for (const r of visibleRows()) {
-    if (r.decryptError) continue;
+    if (r.legacy) continue;
     const d = toDate(r.receivedAt);
     r.items.forEach((it, i) => lines.push([d ? d.toLocaleString('ja-JP') : '', r.staffNo, r.dpt, r.gondola, r.shelf, i + 1,
       `="${it.jan}"`, it.qty, it.expired ? '期限切' : '', r.status === 'printed' ? '印刷済' : '未印刷']));
@@ -722,7 +696,7 @@ function buildProgress() {
   };
   let unreadable = 0;
   for (const r of rows) {
-    if (r.decryptError) { unreadable++; continue; }
+    if (r.legacy) { unreadable++; continue; }
     shelf(grp(r.dpt, r.gondola), r.shelf).sheets.push(r);
   }
   if (plan) for (const p of plan.rows) shelf(grp(p.dpt, p.gondola), p.shelf).planned = true;
@@ -758,7 +732,7 @@ function renderProgress() {
   const [, mm, dd] = $('day').value.split('-');
   $('progInfo').innerHTML = `<b>${+mm}/${+dd} 受信 ${sum('recv')}件</b>（未印刷 ${sum('un')}・印刷済 ${sum('pr')}）` +
     (plan ? `<br>予定 <b>${sum('planned')}棚</b>中 未着 <b style="color:${totalMiss ? 'var(--red)' : 'inherit'}">${totalMiss}棚</b>（${esc(plan.name)}）` : '<br>予定の棚一覧を読み込むと、未着の棚が赤で表示されます') +
-    (unreadable ? `<br><span style="color:var(--red)">🔒 読めないデータ ${unreadable}件は集計に入っていません</span>` : '');
+    (unreadable ? `<br><span style="color:var(--red)">${LEGACY_LABEL} ${unreadable}件は集計に入っていません（受信一覧で削除できます）</span>` : '');
   const num = (v, cls = '') => `<td class="n ${cls} ${v ? '' : 'zero'}">${v}</td>`;
   const pcols = (g) => (plan ? num(g.planned) + num(g.missing, g.missing ? 'miss' : '') : '');
   const chip = (s) => {
@@ -909,23 +883,22 @@ async function showMasterDialog() {
   mstBook = null; mstJans = null; $('mstFile').value = ''; $('mstPick').style.display = 'none'; $('mstSend').disabled = true;
   $('mstMsg').textContent = ''; $('mstMsg').className = 'msg';
   $('dlgMaster').showModal();
-  if (!cryptoKey) cryptoKey = DEMO ? await demoKeyP : await loadSavedKey(); // ログイン直後で鍵の読み込みが終わっていない場合
-  if (!cryptoKey) { $('mstNow').innerHTML = '<b style="color:var(--red)">暗号キーが未設定です。</b>右上の「暗号キー」で合言葉を設定してから配信してください。'; return; }
   $('mstNow').textContent = '確認中…';
   try {
     const meta = await store.getMaster(MASTER_DOC);
     mstOldParts = meta?.parts || 0;
     if (!meta) { $('mstNow').textContent = '配信中のリスト：なし'; return; }
+    if (isOldMaster(meta)) { $('mstNow').innerHTML = '<b style="color:var(--red)">配信中のリストは旧形式（暗号化）です。</b>この版の端末は読めません。配信し直してください'; return; }
     try {
-      const m = await readMasterMeta(cryptoKey, meta);
+      const m = readMasterMeta(meta);
       $('mstNow').innerHTML = `配信中のリスト：<b>${esc(m.fileName)}</b>　${m.count.toLocaleString()}件<br>配信：${new Date(m.publishedAt).toLocaleString('ja-JP')}`;
-    } catch (e) { $('mstNow').innerHTML = '<b style="color:var(--red)">配信中のリストは別の合言葉で暗号化されています</b>（端末は読めません。配信し直してください）'; }
+    } catch (e) { $('mstNow').innerHTML = '<b style="color:var(--red)">配信中のリストの形式が不明です</b>（配信し直してください）'; }
   } catch (e) { $('mstNow').textContent = '配信中のリストを確認できませんでした（' + (e.code || e.message) + '）'; }
 }
 function mstExtract() {
   const res = extractJans(mstBook, +$('mstCol').value, $('mstSheet').value);
   mstJans = res.jans.length ? res.jans : null;
-  $('mstSend').disabled = !mstJans || !cryptoKey;
+  $('mstSend').disabled = !mstJans;
   const st = res.stats;
   $('mstMsg').className = 'msg' + (mstJans ? '' : ' err');
   $('mstMsg').textContent = mstJans
@@ -956,10 +929,10 @@ $('mstFile').onchange = async () => {
 $('mstSheet').onchange = mstCols;
 $('mstCol').onchange = mstExtract;
 $('mstSend').onclick = async () => {
-  if (!mstJans || !cryptoKey) return;
-  $('mstSend').disabled = true; $('mstMsg').className = 'msg'; $('mstMsg').textContent = '暗号化して配信しています…';
+  if (!mstJans) return;
+  $('mstSend').disabled = true; $('mstMsg').className = 'msg'; $('mstMsg').textContent = '配信しています…';
   try {
-    const pkg = await packMaster(cryptoKey, mstJans, mstName);
+    const pkg = packMaster(mstJans, mstName);
     await store.publishMaster(pkg, mstOldParts);
     mstOldParts = pkg.parts.length;
     $('dlgMaster').close();
@@ -970,48 +943,44 @@ $('mstSend').onclick = async () => {
   }
 };
 
-// ===================== 端末の初期設定QR =====================
-// 母艦で合言葉を入れ直した時だけ表示・60秒で自動消去・1回に1台。入力値はどこにも保存しない
-let suTimer = null;
-function suWipe(msg) {
-  clearInterval(suTimer); suTimer = null;
-  $('suQr').removeAttribute('src');
-  $('suPass').value = ''; $('suKey').value = '';
-  $('suView').style.display = 'none'; $('suForm').style.display = '';
-  $('suErr').textContent = msg || '';
+// ===================== 自動ログアウト（PCで開きっぱなし対策） =====================
+// 30分操作がなければログアウトしてログイン画面に戻す（残り1分で予告）。
+// 最後の操作時刻はこのPCのブラウザに覚えておき、タブを閉じて開き直した時も30分を過ぎていればログアウトする。
+// デモ：mother.html?demo&idle=秒 で時間を短くして確かめられる
+const IDLE_PARAM = DEMO ? parseFloat(new URLSearchParams(location.search).get('idle')) : NaN;
+const IDLE_MS = Number.isFinite(IDLE_PARAM) && IDLE_PARAM > 0 ? IDLE_PARAM * 1000 : 30 * 60000;
+const IDLE_WARN_MS = Math.min(60000, IDLE_MS / 3);
+const IDLE_KEY = 'tanaoroshi-mother-last-active';
+let loggedIn = false, lastActive = Date.now();
+function markActive() {
+  lastActive = Date.now();
+  if ($('idleBar').classList.contains('on')) $('idleBar').classList.remove('on');
+  try { localStorage.setItem(IDLE_KEY, String(lastActive)); } catch (e) {}
 }
-$('setupBtn').onclick = () => { suWipe(''); $('suEmail').value = ''; $('suName').value = ''; $('dlgSetup').showModal(); };
-$('suClose').onclick = () => $('dlgSetup').close();
-$('dlgSetup').addEventListener('close', () => { suWipe(''); $('suEmail').value = ''; $('suName').value = ''; });
-$('suWipe').onclick = () => suWipe('QRを消しました。次の端末は、パスワードと合言葉を入れ直してください。');
-document.addEventListener('visibilitychange', () => { if (document.hidden && suTimer) suWipe('画面を離れたためQRを消しました。'); });
-$('suShow').onclick = async () => {
-  const email = $('suEmail').value.trim(), password = $('suPass').value, passphrase = $('suKey').value, name = $('suName').value.trim();
-  if (!cryptoKey) cryptoKey = DEMO ? await demoKeyP : await loadSavedKey();
-  if (!cryptoKey) { $('suErr').textContent = '先に右上の「暗号キー」で合言葉を設定してください'; return; }
-  if (!DEMO && (!/^[^@\s]+@[^@\s]+$/.test(email) || !password)) { $('suErr').textContent = '端末用アカウントのメールアドレスとパスワードを入れてください'; return; }
-  if (!passphrase) { $('suErr').textContent = '合言葉を入れてください'; return; }
-  $('suShow').disabled = true; $('suErr').textContent = '合言葉を確認しています…';
-  try {
-    let k;
-    try { k = await deriveKey(passphrase); } catch (e) { $('suErr').textContent = e.message; return; }
-    if (k.kid !== cryptoKey.kid) { $('suErr').textContent = 'この母艦の暗号キーと違う合言葉です。入れ直してください'; $('suKey').value = ''; return; }
-    const qr = window.qrcode(0, 'M');
-    qr.addData(encodeSetup({ email: email || 'demo@example.com', password: password || 'demo', passphrase, name }));
-    qr.make();
-    $('suQr').src = qr.createDataURL(6, 4);
-    $('suPass').value = ''; $('suKey').value = ''; $('suErr').textContent = '';
-    // 端末の番号が数字なら、次の端末用に1つ進めておく
-    if (/^\d+$/.test(name)) $('suName').value = String(+name + 1);
-    $('suForm').style.display = 'none'; $('suView').style.display = '';
-    let left = SETUP_SHOW_SEC;
-    const tick = () => {
-      $('suCount').textContent = `あと ${left} 秒で消えます`;
-      if (left-- <= 0) suWipe('60秒たったのでQRを消しました。次の端末は、パスワードと合言葉を入れ直してください。');
-    };
-    tick(); suTimer = setInterval(tick, 1000);
-  } finally { $('suShow').disabled = false; }
-};
+let markT = 0;
+for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'scroll']) {
+  document.addEventListener(ev, () => { const t = Date.now(); if (t - markT > 2000) { markT = t; markActive(); } }, { capture: true, passive: true });
+}
+const fmtLeft = (ms) => (ms >= 60000 ? `${Math.ceil(ms / 60000)}分` : `${Math.max(1, Math.ceil(ms / 1000))}秒`);
+const idleLabel = () => (IDLE_MS >= 60000 ? `${Math.round(IDLE_MS / 60000)}分` : `${Math.round(IDLE_MS / 1000)}秒`);
+async function idleLogout() {
+  if (!loggedIn) return;
+  $('idleBar').classList.remove('on');
+  for (const d of document.querySelectorAll('dialog[open]')) d.close();
+  $('loginInfo').textContent = `${idleLabel()}操作がなかったため、自動でログアウトしました。もう一度ログインしてください。`;
+  $('loginInfo').style.display = 'block';
+  try { await store.logout(); } catch (e) { console.warn('ログアウト失敗', e); }
+}
+function idleCheck() {
+  if (!loggedIn) return;
+  // 別のタブで操作していれば、その時刻も使う
+  try { const v = +localStorage.getItem(IDLE_KEY); if (v > lastActive && v <= Date.now()) lastActive = v; } catch (e) {}
+  const left = IDLE_MS - (Date.now() - lastActive);
+  if (left <= 0) { idleLogout(); return; }
+  if (left <= IDLE_WARN_MS) { $('idleBar').textContent = `操作がないため、あと${fmtLeft(left)}で自動ログアウトします（マウスを動かすと続けられます）`; $('idleBar').classList.add('on'); }
+}
+setInterval(idleCheck, Math.min(15000, Math.max(500, IDLE_MS / 20)));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) idleCheck(); });
 
 function setConn(ok, msg) {
   const c = $('conn');
@@ -1026,8 +995,8 @@ function watchDay() {
   let seq = 0;
   unsub = store.subscribe($('day').value, async (raw) => {
     const my = ++seq;
-    const list = await Promise.all(raw.map(decryptRow));
-    if (my !== seq) return; // 復号中に新しい受信が来たら古い結果は捨てる
+    const list = raw.map(normalizeRow);
+    if (my !== seq) return;
     const before = new Set(rows.map((r) => r.id));
     const added = list.filter((r) => !before.has(r.id)).length;
     rows = list;
@@ -1055,7 +1024,7 @@ $('day').addEventListener('change', () => { selId = null; $('pdfFrame').removeAt
 
 $('login').onsubmit = async (e) => {
   e.preventDefault(); $('loginErr').textContent = '';
-  try { await store.login($('email').value, $('pass').value); }
+  try { await store.login($('email').value, $('pass').value); $('pass').value = ''; $('loginInfo').style.display = 'none'; markActive(); }
   catch (err) { $('loginErr').textContent = 'ログインできませんでした（' + (err.code || err.message) + '）'; }
 };
 $('logoutBtn').onclick = () => store.logout();
@@ -1066,17 +1035,19 @@ $('logoutBtn').onclick = () => store.logout();
   store.onAuth((who) => {
     $('loginView').style.display = who ? 'none' : 'flex';
     $('appView').style.display = who ? 'flex' : 'none';
-    $('logoutBtn').style.display = who && !DEMO ? '' : 'none';
+    $('logoutBtn').style.display = who ? '' : 'none';
     $('who').textContent = who || '';
-    $('keyBtn').style.display = who && !DEMO ? '' : 'none';
     $('masterBtn').style.display = who ? '' : 'none';
-    $('setupBtn').style.display = who ? '' : 'none';
     if (who) {
+      // 前回の操作から30分以上たって開き直した場合（ログイン状態が残っていても）はログアウト
+      let prev = 0;
+      try { prev = +localStorage.getItem(IDLE_KEY) || 0; } catch (e) {}
+      loggedIn = true;
+      if (!DEMO && prev && Date.now() - prev >= IDLE_MS) { lastActive = prev; idleLogout(); return; }
+      markActive();
+      watchDay();
+      watchDevices();
       (async () => {
-        cryptoKey = DEMO ? await demoKeyP : await loadSavedKey();
-        watchDay();
-        watchDevices();
-        if (!cryptoKey) showKeyDialog();
         // 受信から25日を過ぎた棚データを削除（TTL の代わり）
         try {
           const r = await store.cleanupExpired();
@@ -1084,9 +1055,15 @@ $('logoutBtn').onclick = () => store.logout();
         } catch (e) { console.warn('期限切れデータの削除に失敗', e); }
       })();
     } else {
+      loggedIn = false;
+      $('idleBar').classList.remove('on');
       if (unsub) { unsub(); unsub = null; }
       if (unsubDev) { unsubDev(); unsubDev = null; }
-      if ($('dlgSetup').open) $('dlgSetup').close();
+      // 画面に在庫の中身を残さない
+      rows = []; devices = []; selId = null;
+      if (pdfUrl) { URL.revokeObjectURL(pdfUrl); pdfUrl = null; }
+      $('pdfFrame').removeAttribute('src');
+      render();
     }
   });
 })();
