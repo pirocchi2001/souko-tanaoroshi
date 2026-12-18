@@ -259,6 +259,19 @@ const idb = (page, fn) => page.evaluate(fn);
     await m.screenshot({ path: path.join(OUT, `07-mother-${w}.png`) });
   }
 
+  // 狭い画面（スマホ・小さいウィンドウ）でも端末用QRが見える・押せる・はみ出さない
+  for (const [w, h] of [[600, 800], [390, 800]]) {
+    await m.setViewportSize({ width: w, height: h });
+    await m.waitForTimeout(200);
+    const q = await m.evaluate(() => { const r = document.getElementById('qrBtn').getBoundingClientRect(); return { vis: r.width > 0 && r.height > 0, right: r.right, over: document.documentElement.scrollWidth - window.innerWidth }; });
+    check(q.vis && q.right <= w && q.over <= 0, `母艦：幅 ${w}px でも端末用QRが表示され、はみ出さない`);
+    await m.screenshot({ path: path.join(OUT, `07-mother-${w}.png`) });
+  }
+  await m.click('#qrBtn');
+  check(await m.locator('#dlgQr').evaluate((d) => d.open), '母艦：狭い画面でもQRを押すと大きなQRが開く');
+  await m.click('#qrClose');
+  await m.setViewportSize({ width: 1366, height: 768 });
+
   // ---------- 5. 端末：全消去 ----------
   await t.click('#obBack');
   await t.click('#toSettings');
