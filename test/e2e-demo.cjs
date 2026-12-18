@@ -107,7 +107,7 @@ const idb = (page, fn) => page.evaluate(fn);
   await t.click('#toSettings');
   await t.waitForFunction(() => /旧形式（暗号化）/.test(document.getElementById('mCloud').textContent), null, { timeout: 10000 });
   ok('端末：旧形式の配信は読まずに「母艦で配信し直して」と表示（止まらない）');
-  check(await t.locator('#lPass').getAttribute('type') === 'password', '端末：設定画面ではログインのパスワード欄だけがある');
+  check(await t.locator('#lPass').getAttribute('type') === 'password' && await t.locator('#lEmail').count() === 0 && await t.locator('#loginForm input').count() === 1, '端末：設定画面ではログインのパスワード欄だけがある（メール欄なし）');
   await t.fill('#devName', '7'); await t.dispatchEvent('#devName', 'change');
   await t.click('#setBack');
 
@@ -241,7 +241,8 @@ const idb = (page, fn) => page.evaluate(fn);
   check(await mi.locator('#appView').isHidden() && /操作がなかったため、自動でログアウトしました/.test(await mi.locator('#loginInfo').innerText()), '母艦：一定時間操作がないと自動でログアウトしてログイン画面に戻る');
   check(await mi.locator('#list tr[data-id]').count() === 0, '母艦：ログアウト後は画面に棚データを残さない');
   await mi.screenshot({ path: path.join(OUT, '06-mother-auto-logout.png') });
-  await mi.fill('#email', 'bokan@example.com'); await mi.fill('#pass', 'x');
+  check(await mi.locator('#email').count() === 0 && await mi.locator('#login input:visible').count() === 1, '母艦：ログイン画面はパスワード欄だけ（メール欄なし）');
+  await mi.fill('#pass', 'x');
   await mi.click('#login button');
   await mi.waitForSelector('#list tr[data-id]');
   check(await mi.locator('#loginInfo').isHidden(), '母艦：ログインし直すと元の画面に戻る');

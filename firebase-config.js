@@ -6,6 +6,10 @@ export const FIREBASE_CONFIG = {
   projectId: 'souko-tanaoroshi',
 };
 
+// ログイン用のメールアドレス（固定）。画面ではパスワードだけを入力する。
+// Firebase コンソール → Authentication で、このメールとパスワードのユーザーを1つ作っておく
+export const LOGIN_EMAIL = 'tanaoroshi@example.com';
+
 export const FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2';
 
 // 暗号キー（合言葉）から鍵を作るときの固定値。全端末・母艦で同じ値を使う。

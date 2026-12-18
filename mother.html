@@ -189,7 +189,6 @@
   <form id="login">
     <h3 style="margin-top:0">母艦ログイン</h3>
     <div id="loginInfo"></div>
-    <label>メールアドレス<input type="email" id="email" autocomplete="username" required></label>
     <label>パスワード<input type="password" id="pass" autocomplete="current-password" required></label>
     <div class="err" id="loginErr"></div>
     <button class="primary" style="width:100%">ログイン</button>
@@ -335,7 +334,7 @@ function toast(msg) {
 // ===================== データの取得元 =====================
 // Firestore 版とデモ版を同じ形で扱う
 async function createFirebaseStore() {
-  const { FIREBASE_CONFIG } = await import('./firebase-config.js');
+  const { FIREBASE_CONFIG, LOGIN_EMAIL } = await import('./firebase-config.js');
   // Firebase SDK は lib/firebase.js に同梱（CDNが遮断された会社PCでも動くように）
   const fb = await import('./lib/firebase.js');
   const fs = fb, au = fb;
@@ -344,7 +343,7 @@ async function createFirebaseStore() {
   const auth = au.getAuth(app);
   return {
     onAuth: (cb) => au.onAuthStateChanged(auth, (u) => cb(u ? u.email : null)),
-    login: (email, pass) => au.signInWithEmailAndPassword(auth, email, pass),
+    login: (pass) => au.signInWithEmailAndPassword(auth, LOGIN_EMAIL, pass),
     logout: () => au.signOut(auth),
     // 指定日の受信分をリアルタイム購読
     subscribe(day, onData, onStatus) {
@@ -1024,7 +1023,7 @@ $('day').addEventListener('change', () => { selId = null; $('pdfFrame').removeAt
 
 $('login').onsubmit = async (e) => {
   e.preventDefault(); $('loginErr').textContent = '';
-  try { await store.login($('email').value, $('pass').value); $('pass').value = ''; $('loginInfo').style.display = 'none'; markActive(); }
+  try { await store.login($('pass').value); $('pass').value = ''; $('loginInfo').style.display = 'none'; markActive(); }
   catch (err) { $('loginErr').textContent = 'ログインできませんでした（' + (err.code || err.message) + '）'; }
 };
 $('logoutBtn').onclick = () => store.logout();

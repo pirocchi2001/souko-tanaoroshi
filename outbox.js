@@ -13,7 +13,7 @@ import {
 } from './lib/firebase.js';
 
 // ---- 設定は firebase-config.js（母艦と共通）を書き換える ----
-import { FIREBASE_CONFIG } from './firebase-config.js';
+import { FIREBASE_CONFIG, LOGIN_EMAIL } from './firebase-config.js';
 import { measureClockSkew, describeSkew, CLOCK_BLOCK_MS, CLOCK_MSG } from './clock.js';
 import { MASTER_COLLECTION, MASTER_DOC, partId } from './master-sync.js';
 const SCHEMA_VERSION = 1;
@@ -128,9 +128,9 @@ export async function terminalLogout() {
 }
 
 // 初回セットアップ時（Wi-Fi圏内）に1回だけ実行。以後はログイン状態が端末に残る
-export async function terminalLogin(email, password) {
+export async function terminalLogin(password) {
   await setPersistence(auth, indexedDBLocalPersistence);
-  await signInWithEmailAndPassword(auth, email, password);
+  await signInWithEmailAndPassword(auth, LOGIN_EMAIL, password);
 }
 
 function withTimeout(p, ms) {

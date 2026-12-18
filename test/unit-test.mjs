@@ -73,8 +73,14 @@ const rules = fs.readFileSync(new URL('../firestore.rules', import.meta.url), 'u
 // --- ルール：暗号の名残が無く、棚データの項目がそろっている ---
 {
   assert.ok(!/validEnc|A256GCM|'enc'/.test(rules), 'ルールに暗号の項目が残っていない');
-  assert.ok(/d\.schemaVersion == 3/.test(rules) && /allow read, delete: if isMother\(\);\s*\}\s*\n\s*\/\/ それ以外/.test(rules));
-  ok('ルール：暗号の項目なし・棚データは schemaVersion 3・読取と削除は母艦のみ');
+  assert.ok(/d\.schemaVersion == 3/.test(rules) && /allow read, delete: if isSignedIn\(\);\s*\}\s*\n\s*\/\/ それ以外/.test(rules));
+  ok('ルール：暗号の項目なし・棚データは schemaVersion 3・読取と削除はログイン者のみ');
+  // ログイン必須：メール指定・未ログイン許可（if true 等）が無いこと
+  assert.ok(!/isMother|isTerminal|@example\.com|token\.email/.test(rules), 'ルールにメール指定が残っていない');
+  assert.ok(/function isSignedIn\(\) \{\s*return request\.auth != null;\s*\}/.test(rules), 'ログイン済みの判定');
+  const allows = [...rules.matchAll(/allow [^:]+:\s*if ([^;]+);/g)].map((m) => m[1]);
+  assert.ok(allows.length >= 8 && allows.every((c) => c === 'false' || /^isSignedIn\(\)|^\(isSignedIn\(\)/.test(c.trim())), '全ての許可がログイン必須（または全拒否）');
+  ok('ルール：メール指定なし・全ての許可がログイン必須（未ログインは何もできない）');
 }
 
 // --- 時計ずれの表示 ---

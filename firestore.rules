@@ -1,25 +1,18 @@
 rules_version = '2';
 
-// 倉庫棚卸しシステム Firestore セキュリティルール（v1.8.0・案A：暗号化なし、Firebaseログインのみ）
-// ・ログイン必須。端末用・母艦用の2アカウント（メール/パスワード認証）で権限を分ける
-//     端末用：棚データ・端末の状況を「書く」だけ（自分の送った棚も含め、読めない）。期限切れリストは読取のみ
-//     母艦用：棚データ・端末の状況を「読む・削除する」。印刷状態の更新と、期限切れリストの配信（書込）
+// 倉庫棚卸しシステム Firestore セキュリティルール（v1.9.0・案A：暗号化なし、Firebaseログインのみ）
+// ・ログイン必須。ログインした人なら端末・母艦の区別なく、読み書きできる（2026-12-19 オーナー決定）
+//     アカウントは共通の1つ（メールはプログラムに固定、画面ではパスワードだけ入力）。未ログインは何もできない
+//     棚データは重要データではないため、アカウントごとの権限分けはしない。書き込みの形の検査は従来どおり残す
 // ・棚データ（担当・場所・JAN・数量・期限切れ）は平文。決めた項目以外は拒否し、型と大きさを検査する
 // ・expireAt は受信から約25日後。母艦がログイン時に期限切れを削除する（TTL は Blaze 化した場合のみ。README参照）
 // ・母艦の印刷状態更新では expireAt は変えられない（status/printedAt/printCount のみ）
 // ・v1.7 までの暗号化データ（schemaVersion 2）は、母艦が読み取り・削除できる（read/delete は形を問わない）
-// ※メールアドレスは Firebase コンソールで作成したものに置き換える
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function isTerminal() {
-      return request.auth != null
-        && request.auth.token.email == 'terminal@example.com';
-    }
-
-    function isMother() {
-      return request.auth != null
-        && request.auth.token.email == 'bokan@example.com';
+    function isSignedIn() {
+      return request.auth != null;
     }
 
     function shortStr(v, n) {
@@ -93,34 +86,34 @@ service cloud.firestore {
     }
 
     match /masters/{docId} {
-      allow read: if isTerminal() || isMother();
-      allow create, update: if isMother()
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn()
         && ((docId == 'expired' && validMasterMeta(request.resource.data))
             || validMasterPart(request.resource.data, docId));
-      allow delete: if isMother();
+      allow delete: if isSignedIn();
     }
 
     match /devices/{deviceId} {
-      allow create, update: if isTerminal() && validDevice(request.resource.data, deviceId);
-      allow read, delete: if isMother();
+      allow create, update: if isSignedIn() && validDevice(request.resource.data, deviceId);
+      allow read, delete: if isSignedIn();
     }
 
     match /sheets/{sheetId} {
       // 端末：新規送信
-      allow create: if isTerminal() && validSheet(request.resource.data, sheetId);
+      allow create: if isSignedIn() && validSheet(request.resource.data, sheetId);
 
-      // 端末：同じ棚の再送（未印刷の間だけ上書き可 = 送り直し・訂正に対応）
-      // 母艦：印刷状態の更新のみ
-      allow update: if (isTerminal()
+      // 同じ棚の再送（未印刷の間だけ上書き可 = 送り直し・訂正に対応）
+      // 印刷状態の更新（status/printedAt/printCount のみ）
+      allow update: if (isSignedIn()
                         && resource.data.status == 'unprinted'
                         && validSheet(request.resource.data, sheetId))
-                    || (isMother()
+                    || (isSignedIn()
                         && request.resource.data.diff(resource.data).affectedKeys()
                              .hasOnly(['status', 'printedAt', 'printCount'])
                         && request.resource.data.status in ['unprinted', 'printed']);
 
-      // 閲覧・削除は母艦のみ（端末は自分や他の端末のデータを読めない）
-      allow read, delete: if isMother();
+      // 閲覧・削除はログインした人なら誰でも
+      allow read, delete: if isSignedIn();
     }
 
     // それ以外はすべて拒否（未ログインは何もできない）

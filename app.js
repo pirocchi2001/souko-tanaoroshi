@@ -417,7 +417,7 @@ $('devName').onchange = async () => {
 };
 $('loginForm').onsubmit = async (e) => {
   e.preventDefault();
-  try { await terminalLogin($('lEmail').value.trim(), $('lPass').value); toast('ログインしました'); $('lPass').value = ''; renderSettings(); flush(); }
+  try { await terminalLogin($('lPass').value); toast('ログインしました'); $('lPass').value = ''; renderSettings(); flush(); }
   catch (err) { toast('ログインできませんでした（' + (err.code || err.message) + '）', 4000); }
 };
 $('logoutBtn').onclick = async () => {
@@ -504,8 +504,8 @@ async function showSetupPrompt() {
   const needLogin = !DEMO && !(await loginState().catch(() => null));
   $('setupWarn')?.remove();
   if (!needLogin) return;
-  $('startWarn').insertAdjacentHTML('beforeend', '<div class="warn" id="setupWarn">この端末はまだログインしていません（作業はできます。送信はログイン後）。Wi-Fi圏内で「設定」→「端末ログイン」から、端末用のメールアドレスとパスワードでログインしてください。<button class="primary" id="startLoginBtn" style="width:100%;margin-top:8px">ログインする（設定を開く）</button></div>');
-  $('startLoginBtn').onclick = () => { show('settings'); renderSettings(); setTimeout(() => $('lEmail').focus(), 50); };
+  $('startWarn').insertAdjacentHTML('beforeend', '<div class="warn" id="setupWarn">この端末はまだログインしていません（作業はできます。送信はログイン後）。Wi-Fi圏内で「設定」→「端末ログイン」から、パスワードを入力してログインしてください。<button class="primary" id="startLoginBtn" style="width:100%;margin-top:8px">ログインする（設定を開く）</button></div>');
+  $('startLoginBtn').onclick = () => { show('settings'); renderSettings(); setTimeout(() => $('lPass').focus(), 50); };
 }
 
 // ---------- この端末の棚卸しデータを全消去（合意案5：本番後に私物スマホで使う） ----------
