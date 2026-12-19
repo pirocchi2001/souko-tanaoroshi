@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>AIカウント 試作版 step4 (自動カウント / オフライン)</title>
+  <title>AIカウント 試作版 step5 (自動カウント / オフライン)</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -986,7 +986,7 @@
         return { mask, info };
       }
 
-      // 背景の色 = 範囲枠のふち（外周の帯）の色の中央値
+      // 背景の色 = 範囲枠のふち（外周の帯）の色の中央値（場所ごとの背景が求められない所の予備）
       const band = Math.max(2, Math.round(Math.min(rx1 - rx0, ry1 - ry0) * 0.04));
       const rs = [], gs = [], bs = [];
       for (let y = ry0; y <= ry1; y++) for (let x = rx0; x <= rx1; x++) {
@@ -997,18 +997,74 @@
       const med = a => { a.sort((p, q) => p - q); return a[a.length >> 1] || 0; };
       const bg = [med(rs), med(gs), med(bs)];
 
-      const n = (rx1 - rx0 + 1) * (ry1 - ry0 + 1);
-      const dist = new Float32Array(n);
-      let k = 0;
-      for (let y = ry0; y <= ry1; y++) for (let x = rx0; x <= rx1; x++) {
-        const i = (y * sw + x) * 4;
-        const dr = data[i] - bg[0], dg = data[i + 1] - bg[1], db = data[i + 2] - bg[2];
-        if (detectAlgo === 'luma') dist[k++] = Math.abs(0.299 * dr + 0.587 * dg + 0.114 * db);
-        else dist[k++] = Math.sqrt(dr * dr + dg * dg + db * db);
-      }
-      // 感度55で係数1.0。上げるほど薄い物まで拾う
+      // 照明のムラに負けないよう、背景は「写真全体のなめらかな明るさの変化（2次曲面）」として求める。
+      // 1回目：全体で当てはめて、外れた所を仮の物とする → 2回目：仮の物を除いて当てはめ直す
       const factor = 1.55 - sens / 100;
-      const th = Math.max(14, otsu(dist, 128) * factor);
+      const lumaOnly = detectAlgo === 'luma';
+      const cxm = (rx0 + rx1) / 2, cym = (ry0 + ry1) / 2, sc = Math.max(rx1 - rx0, ry1 - ry0) / 2 || 1;
+      const basis = (x, y) => { const u = (x - cxm) / sc, v = (y - cym) / sc; return [1, u, v, u * u, v * v, u * v]; };
+      const solve = (M, b) => { // 6元の連立方程式（ガウスの消去法）
+        const n = 6, a = M.map((r, i) => r.concat([b[i]]));
+        for (let c = 0; c < n; c++) {
+          let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(a[r][c]) > Math.abs(a[p][c])) p = r;
+          [a[c], a[p]] = [a[p], a[c]];
+          if (Math.abs(a[c][c]) < 1e-9) return null;
+          for (let r = 0; r < n; r++) if (r !== c) { const f = a[r][c] / a[c][c]; for (let k2 = c; k2 <= n; k2++) a[r][k2] -= f * a[c][k2]; }
+        }
+        return a.map((r, i) => r[n] / r[i]);
+      };
+      const localDist = weight => {
+        const M = Array.from({ length: 6 }, () => new Array(6).fill(0));
+        const bR = new Array(6).fill(0), bG = new Array(6).fill(0), bB = new Array(6).fill(0);
+        const step = (rx1 - rx0) * (ry1 - ry0) > 40000 ? 2 : 1;
+        for (let y = ry0; y <= ry1; y += step) for (let x = rx0; x <= rx1; x += step) {
+          const idx = y * sw + x; if (!weight[idx]) continue;
+          const f = basis(x, y), i = idx * 4;
+          for (let p = 0; p < 6; p++) {
+            for (let q = 0; q < 6; q++) M[p][q] += f[p] * f[q];
+            bR[p] += f[p] * data[i]; bG[p] += f[p] * data[i + 1]; bB[p] += f[p] * data[i + 2];
+          }
+        }
+        const cR = solve(M, bR), cG = solve(M, bG), cB = solve(M, bB);
+        const n = (rx1 - rx0 + 1) * (ry1 - ry0 + 1);
+        const out = new Float32Array(n);
+        let k = 0;
+        for (let y = ry0; y <= ry1; y++) for (let x = rx0; x <= rx1; x++) {
+          let br = bg[0], bgc = bg[1], bb = bg[2];
+          if (cR && cG && cB) {
+            const f = basis(x, y);
+            br = 0; bgc = 0; bb = 0;
+            for (let p = 0; p < 6; p++) { br += cR[p] * f[p]; bgc += cG[p] * f[p]; bb += cB[p] * f[p]; }
+          }
+          const i = (y * sw + x) * 4;
+          const dr = data[i] - br, dg = data[i + 1] - bgc, db = data[i + 2] - bb;
+          out[k++] = lumaOnly ? Math.abs(0.299 * dr + 0.587 * dg + 0.114 * db) : Math.sqrt(dr * dr + dg * dg + db * db);
+        }
+        return out;
+      };
+      const w1 = new Float32Array(sw * sh).fill(1);
+      const d1 = localDist(w1);
+      const s1 = Float32Array.from(d1).sort();
+      const t1 = Math.max(14, Math.min(otsu(d1, 128), (s1[s1.length >> 1] || 0) * 3.5) * factor);
+      // 仮の物（少し広げて影も含める）を背景の計算から外す
+      const pre = new Uint8Array(sw * sh);
+      let k = 0;
+      for (let y = ry0; y <= ry1; y++) for (let x = rx0; x <= rx1; x++) { if (d1[k++] > t1) pre[y * sw + x] = 1; }
+      const w2 = new Float32Array(sw * sh).fill(1);
+      for (let y = ry0; y <= ry1; y++) for (let x = rx0; x <= rx1; x++) {
+        let hit = false;
+        for (let dy = -2; dy <= 2 && !hit; dy++) for (let dx = -2; dx <= 2; dx++) {
+          const yy = y + dy, xx = x + dx;
+          if (yy >= 0 && yy < sh && xx >= 0 && xx < sw && pre[yy * sw + xx]) { hit = true; break; }
+        }
+        if (hit) w2[y * sw + x] = 0;
+      }
+      const dist = localDist(w2);
+      // しきい値：大津の方法の値と、「床そのもののザラつき（中央値）」の3.5倍の、低いほう。
+      // 暗い所の暗い物（銅貨など）のように、差が小さい物も拾えるようにする
+      const sorted = Float32Array.from(dist).sort();
+      const noise = sorted[sorted.length >> 1] || 0;
+      const th = Math.max(14, Math.min(otsu(dist, 128), noise * 3.5) * factor);
       k = 0;
       for (let y = ry0; y <= ry1; y++) for (let x = rx0; x <= rx1; x++) {
         if (dist[k++] > th) mask[y * sw + x] = 1;
@@ -1032,6 +1088,40 @@
       return out;
     }
 
+    // 物の中の模様・刻印・反射で空いた穴を埋め、細いすき間をつなぐ（閉じる → 穴埋め）
+    function solidify(mask, A) {
+      const { sw, sh, rx0, ry0, rx1, ry1 } = A;
+      const r = Math.max(1, Math.round(Math.min(rx1 - rx0, ry1 - ry0) / 160));
+      const dil = new Uint8Array(sw * sh), out = new Uint8Array(sw * sh);
+      // 広げる
+      for (let y = ry0; y <= ry1; y++) for (let x = rx0; x <= rx1; x++) {
+        let hit = 0;
+        for (let dy = -r; dy <= r && !hit; dy++) { const yy = y + dy; if (yy < ry0 || yy > ry1) continue;
+          for (let dx = -r; dx <= r; dx++) { const xx = x + dx; if (xx >= rx0 && xx <= rx1 && mask[yy * sw + xx]) { hit = 1; break; } } }
+        dil[y * sw + x] = hit;
+      }
+      // 縮める
+      for (let y = ry0; y <= ry1; y++) for (let x = rx0; x <= rx1; x++) {
+        let all = 1;
+        for (let dy = -r; dy <= r && all; dy++) { const yy = y + dy; if (yy < ry0 || yy > ry1) continue;
+          for (let dx = -r; dx <= r; dx++) { const xx = x + dx; if (xx >= rx0 && xx <= rx1 && !dil[yy * sw + xx]) { all = 0; break; } } }
+        out[y * sw + x] = all;
+      }
+      // 穴埋め：枠のふちから背景をたどり、たどり着けなかった背景＝物の中の穴
+      const reach = new Uint8Array(sw * sh), q = new Int32Array(sw * sh);
+      let h = 0, t = 0;
+      const push = (x, y) => { const i = y * sw + x; if (!out[i] && !reach[i]) { reach[i] = 1; q[t++] = i; } };
+      for (let x = rx0; x <= rx1; x++) { push(x, ry0); push(x, ry1); }
+      for (let y = ry0; y <= ry1; y++) { push(rx0, y); push(rx1, y); }
+      while (h < t) {
+        const i = q[h++], x = i % sw, y = (i / sw) | 0;
+        if (x > rx0) push(x - 1, y); if (x < rx1) push(x + 1, y);
+        if (y > ry0) push(x, y - 1); if (y < ry1) push(x, y + 1);
+      }
+      for (let y = ry0; y <= ry1; y++) for (let x = rx0; x <= rx1; x++) { const i = y * sw + x; if (!out[i] && !reach[i]) out[i] = 1; }
+      return out;
+    }
+
     function components(mask, A) {
       const { data, sw, sh, rx0, ry0, rx1, ry1 } = A;
       const visited = new Uint8Array(sw * sh);
@@ -1043,20 +1133,23 @@
         let head = 0, tail = 0;
         queue[tail++] = start; visited[start] = 1;
         const px = [];
-        let sr = 0, sg = 0, sb = 0;
+        let sr = 0, sg = 0, sb = 0, minx = x, maxx = x, miny = y, maxy = y;
         while (head < tail) {
           const cur = queue[head++];
           px.push(cur);
           const pi = cur * 4;
           sr += data[pi]; sg += data[pi + 1]; sb += data[pi + 2];
           const cx = cur % sw, cy = (cur / sw) | 0;
+          if (cx < minx) minx = cx; if (cx > maxx) maxx = cx; if (cy < miny) miny = cy; if (cy > maxy) maxy = cy;
           if (cx > rx0 && mask[cur - 1] && !visited[cur - 1]) { visited[cur - 1] = 1; queue[tail++] = cur - 1; }
           if (cx < rx1 && mask[cur + 1] && !visited[cur + 1]) { visited[cur + 1] = 1; queue[tail++] = cur + 1; }
           if (cy > ry0 && mask[cur - sw] && !visited[cur - sw]) { visited[cur - sw] = 1; queue[tail++] = cur - sw; }
           if (cy < ry1 && mask[cur + sw] && !visited[cur + sw]) { visited[cur + sw] = 1; queue[tail++] = cur + sw; }
         }
         const a = px.length;
-        comps.push({ px, area: a, rgb: [sr / a, sg / a, sb / a] });
+        const fill = a / ((maxx - minx + 1) * (maxy - miny + 1)); // 外枠に対する詰まり具合（丸≒0.79、四角≒1）
+        const touch = minx <= rx0 + 1 || maxx >= rx1 - 1 || miny <= ry0 + 1 || maxy >= ry1 - 1;
+        comps.push({ px, area: a, rgb: [sr / a, sg / a, sb / a], fill, touch });
       }
       return comps;
     }
@@ -1100,7 +1193,7 @@
 
       if (targets.length) {
         const all = [];
-        let splitTotal = 0, medSum = 0;
+        let splitTotal = 0, medSum = 0, rejTotal = 0;
         const sens = parseInt(sensitivitySlider.value, 10);
         const tol = Math.max(18, 45 + (sens - 55) * 0.8);
         targets.forEach(t => {
@@ -1115,10 +1208,10 @@
           // 背景とほぼ同じ色の物を指定したときは、色だけで探す
           if (fgHits < 20) m = mOnly;
           const r = findObjects(openMask(m, A), A, roiArea);
-          splitTotal += r.splitCount; medSum += r.median;
+          splitTotal += r.splitCount; medSum += r.median; rejTotal += r.rejected;
           r.found.forEach(f => all.push({ ...f, label: t.key }));
         });
-        lastStats = { median: medSum / targets.length, splitCount: splitTotal, bg: info.bg, targeted: true };
+        lastStats = { median: medSum / targets.length, splitCount: splitTotal, rejected: rejTotal, bg: info.bg, targeted: true };
         return all.map(f => ({
           id: 'p_' + String(nextPinId++).padStart(3, '0'),
           x: (f.x + 0.5) / sw, y: (f.y + 0.5) / sh, label: f.label, source: 'local'
@@ -1134,7 +1227,7 @@
       else if (detectAlgo === 'auto') labels = autoColorGroups(found.map(f => f.rgb));
       else labels = found.map(f => classifyColor(f.rgb));
 
-      lastStats = { median: r.median, splitCount: r.splitCount, bg: info.bg };
+      lastStats = { median: r.median, splitCount: r.splitCount, rejected: r.rejected, bg: info.bg };
       return found.map((f, i) => ({
         id: 'p_' + String(nextPinId++).padStart(3, '0'),
         x: (f.x + 0.5) / sw,
@@ -1147,15 +1240,27 @@
     // マスクから物を見つけ、大きさをそろえ、くっついた物を分ける
     function findObjects(clean, A, roiArea) {
       const { sw } = A;
-      let comps = components(clean, A).filter(c => c.area <= roiArea * 0.45);
+      let comps = components(solidify(clean, A), A).filter(c => c.area <= roiArea * 0.45);
 
       // 最小サイズ：スライダーは「下限」。基本は写真の中の大きさから自動で決める
       const minSize = parseInt(minSizeSlider.value, 10);
       const floor = Math.max(4, Math.round((minSize * minSize) / 14));
       comps = comps.filter(c => c.area >= floor);
-      const areas = comps.map(c => c.area).sort((a, b) => a - b);
-      const median = areas.length ? areas[areas.length >> 1] : 0;
+      // 1個分の大きさは、形の整った塊から決める
+      const good = comps.filter(c => c.fill >= 0.45 && !c.touch);
+      const areas = (good.length ? good : comps).map(c => c.area).sort((a, b) => a - b);
+      let median = 0;
+      { const tot = areas.reduce((p, a) => p + a, 0); let acc = 0;
+        for (const a of areas) { acc += a; if (acc >= tot / 2) { median = a; break; } } }
       comps = comps.filter(c => c.area >= median * 0.35);
+      let rejected = 0;
+      comps = comps.filter(c => {
+        // 写真のふちにかかった、半端な大きさ・いびつな形の塊は数えない
+        if (c.touch && (c.area < median * 0.6 || c.fill < 0.45)) { rejected++; return false; }
+        // 大きくていびつな塊は「背景のムラ」として数えない
+        if (c.area > median * 1.6 && (c.fill < 0.4 || c.area > median * 8)) { rejected++; return false; }
+        return true;
+      });
 
       const doSplit = document.getElementById('splitChk').checked;
       const found = [];
@@ -1163,6 +1268,8 @@
       comps.forEach(c => {
         let n = 1;
         if (doSplit && median > 0 && c.area > median * 1.6) n = Math.min(40, Math.round(c.area / median));
+        // 大きさだけでは2個分に見えなくても、細長い形（丸や四角より詰まっていない）なら、くっついた2個以上とみなす
+        else if (doSplit && median > 0 && c.area > median * 1.2 && c.fill < 0.62) n = Math.max(2, Math.round(c.area / median));
         if (n > 1) {
           splitCount++;
           splitBlob(c.px, n, sw).forEach(p => found.push({ x: p.x, y: p.y, rgb: c.rgb }));
@@ -1172,7 +1279,7 @@
           found.push({ x: sx / c.area, y: sy / c.area, rgb: c.rgb });
         }
       });
-      return { found, median, splitCount };
+      return { found, median, splitCount, rejected };
     }
 
     function classifyColor(rgb) {
@@ -1259,6 +1366,7 @@
       if (nAuto === 0) { txt = s.targeted ? '指定した物が見つかりません。「詳細設定」の感度を上げるか、別の場所をタップして指定し直してください。' : '見つけられませんでした。背景と違う色の台の上で、真上から撮り直してください。'; warn = true; }
       else if (s.splitCount > 0) { txt += ` くっついていた${s.splitCount}か所を分けたので、そこだけ確認してください。`; warn = true; }
       else txt += ' 違う所だけタップで直してください。';
+      if (nAuto > 0 && s.rejected > 0) txt += `（影やムラと判断した${s.rejected}か所は数えていません）`;
       el.textContent = txt;
       el.classList.toggle('warn', warn);
     }
