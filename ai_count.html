@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>AIカウント 試作版 step5 (自動カウント / オフライン)</title>
+  <title>AIカウント 試作版 step6 (自動カウント / オフライン)</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -856,21 +856,52 @@
     }
 
     function addTargetAt(nx, ny) {
-      const rgb = sampleColor(nx, ny);
-      // 似た色の指定がすでにあれば、新しく足さない
-      const same = targets.find(t => Math.hypot(t.rgb[0] - rgb[0], t.rgb[1] - rgb[1], t.rgb[2] - rgb[2]) < 30);
-      if (same) { showToast(`${colorConfig[same.key].name}と同じ色なので、そのまま数えます`); return; }
       if (targets.length >= 3) { showToast('指定は3種類までです。いらない指定を×で外してください'); return; }
+      const rgb = sampleColor(nx, ny);
       const key = COLOR_KEYS.find(k => !targets.some(t => t.key === k));
-      targets.push({ key, rgb });
+      const ref = measureSample(nx, ny);
+      { const c = ref && ref.rgb ? ref.rgb : rgb;
+        const same = targets.find(t => Math.hypot(t.rgb[0] - c[0], t.rgb[1] - c[1], t.rgb[2] - c[2]) < 30 &&
+          (!t.ref || !ref || !t.ref.elong || Math.abs(Math.log(t.ref.elong / ref.elong)) < 0.3));
+        if (same) { showToast(`${colorConfig[same.key].name}と同じ物なので、そのまま数えます`); return; } }
+      // 見本の色は、タップした1点ではなく「物全体の平均の色」を使う（ロゴやラベルに引っぱられない）
+      if (ref && ref.rgb) rgb.splice(0, 3, ...ref.rgb);
+      targets.push({ key, rgb, ref });
       colorConfig[key].rgb = rgb;
       colorConfig[key].css = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
       colorConfig[key].name = '対象' + (COLOR_KEYS.indexOf(key) + 1);
       updatePillColors();
       renderTargets();
       selectColor(key);
-      showToast(`${colorConfig[key].name}を指定しました。続けて別の物もタップできます`);
+      showToast(ref ? `${colorConfig[key].name}の色・大きさ・形を覚えました。続けて別の物もタップできます`
+                    : `${colorConfig[key].name}の色を覚えました（形は読み取れませんでした）`);
       runLocalDetect(true);
+    }
+
+    // タップした所の塊を探し、大きさ・細長さ・輪郭の強さを見本として測る
+    function measureSample(nx, ny) {
+      const saveAlgo = detectAlgo, saveTargets = targets;
+      detectAlgo = 'auto'; targets = [];
+      const A = getAnalysisImage();
+      const { mask } = buildMask(A);
+      detectAlgo = saveAlgo; targets = saveTargets;
+      const solid = solidify(openMask(mask, A), A);
+      const comps = components(solid, A);
+      const px = Math.round(nx * A.sw), py = Math.round(ny * A.sh);
+      let hit = null, bd = Infinity;
+      comps.forEach(c => {
+        if (c.area < 8) return;
+        // タップした画素を含む塊。無ければ、近くの塊（物の大きさの範囲内）
+        if (c.px.includes(py * A.sw + px)) { hit = c; bd = -1; return; }
+        if (bd < 0) return;
+        let sx = 0, sy = 0; for (const i of c.px) { sx += i % A.sw; sy += (i / A.sw) | 0; }
+        const d = Math.hypot(sx / c.area - px, sy / c.area - py);
+        if (d < Math.sqrt(c.area) * 0.8 && d < bd) { bd = d; hit = c; }
+      });
+      if (!hit) return null;
+      compFeatures(hit, A, edgeMap(A), solid);
+      // くっついた塊をタップした可能性があるので、細長すぎる塊は大きさを見本にしない
+      return { area: hit.elong < 2.6 ? hit.area : 0, elong: hit.elong, edge: hit.edge, imgW: A.sw, rgb: hit.rgb.map(Math.round) };
     }
 
     function removeTarget(key) {
@@ -1088,6 +1119,47 @@
       return out;
     }
 
+    // 輪郭の強さの地図：軽くぼかした明るさに Sobel をかける（木目の細かいザラつきは弱まる）
+    function edgeMap(A) {
+      const { data, sw, sh } = A;
+      const L = new Float32Array(sw * sh), B = new Float32Array(sw * sh), E = new Float32Array(sw * sh);
+      for (let i = 0; i < sw * sh; i++) L[i] = 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2];
+      for (let y = 1; y < sh - 1; y++) for (let x = 1; x < sw - 1; x++) {
+        let s = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) s += L[(y + dy) * sw + x + dx];
+        B[y * sw + x] = s / 9;
+      }
+      for (let y = 1; y < sh - 1; y++) for (let x = 1; x < sw - 1; x++) {
+        const i = y * sw + x;
+        const gx = B[i - sw + 1] + 2 * B[i + 1] + B[i + sw + 1] - B[i - sw - 1] - 2 * B[i - 1] - B[i + sw - 1];
+        const gy = B[i + sw - 1] + 2 * B[i + sw] + B[i + sw + 1] - B[i - sw - 1] - 2 * B[i - sw] - B[i - sw + 1];
+        E[i] = Math.hypot(gx, gy) / 4;
+      }
+      return E;
+    }
+    // 塊の特徴：輪郭の強さ（ふちの平均）・細長さ（長い向き÷短い向き）
+    function compFeatures(c, A, E, maskSet) {
+      const { sw } = A;
+      let es = 0, en = 0, mx = 0, my = 0;
+      for (const i of c.px) { mx += i % sw; my += (i / sw) | 0; }
+      mx /= c.area; my /= c.area;
+      let cxx = 0, cyy = 0, cxy = 0;
+      for (const i of c.px) {
+        const x = i % sw, y = (i / sw) | 0, dx = x - mx, dy = y - my;
+        cxx += dx * dx; cyy += dy * dy; cxy += dx * dy;
+        if (!maskSet[i - 1] || !maskSet[i + 1] || !maskSet[i - sw] || !maskSet[i + sw]) {
+          // ふちの画素：外側1〜2画素の輪郭の強さも見る（ふちのちょうど上が一番強いとは限らない）
+          es += Math.max(E[i] || 0, E[i - 1] || 0, E[i + 1] || 0, E[i - sw] || 0, E[i + sw] || 0); en++;
+        }
+      }
+      cxx /= c.area; cyy /= c.area; cxy /= c.area;
+      const tr = cxx + cyy, det = cxx * cyy - cxy * cxy, disc = Math.sqrt(Math.max(0, tr * tr / 4 - det));
+      const l1 = tr / 2 + disc, l2 = Math.max(1e-6, tr / 2 - disc);
+      c.edge = en ? es / en : 0;
+      c.elong = Math.sqrt(l1 / l2);
+      c.cx = mx; c.cy = my;
+    }
+    function medianOf(arr) { const a = Float32Array.from(arr).sort(); return a[a.length >> 1] || 0; }
+
     // 物の中の模様・刻印・反射で空いた穴を埋め、細いすき間をつなぐ（閉じる → 穴埋め）
     function solidify(mask, A) {
       const { sw, sh, rx0, ry0, rx1, ry1 } = A;
@@ -1179,7 +1251,18 @@
         for (let i = 0; i < px.length; i++) { nx[asg[i]] += xs[i]; ny[asg[i]] += ys[i]; nc[asg[i]]++; }
         for (let k = 0; k < n; k++) if (nc[k]) { cx[k] = nx[k] / nc[k]; cy[k] = ny[k] / nc[k]; }
       }
-      return cx.map((x, k) => ({ x, y: cy[k] }));
+      // 分けた1個ずつの細長さも返す（見本の形と比べるため）
+      return cx.map((x, k) => {
+        let n = 0, mx = 0, my = 0;
+        for (let i = 0; i < px.length; i++) if (asg[i] === k) { n++; mx += xs[i]; my += ys[i]; }
+        if (!n) return { x, y: cy[k], elong: 1 };
+        mx /= n; my /= n;
+        let a = 0, b = 0, c = 0;
+        for (let i = 0; i < px.length; i++) if (asg[i] === k) { const dx = xs[i] - mx, dy = ys[i] - my; a += dx * dx; b += dy * dy; c += dx * dy; }
+        a /= n; b /= n; c /= n;
+        const tr = a + b, det = a * b - c * c, disc = Math.sqrt(Math.max(0, tr * tr / 4 - det));
+        return { x, y: cy[k], elong: Math.sqrt((tr / 2 + disc) / Math.max(1e-6, tr / 2 - disc)) };
+      });
     }
 
     function detectLocal() {
@@ -1196,7 +1279,16 @@
         let splitTotal = 0, medSum = 0, rejTotal = 0;
         const sens = parseInt(sensitivitySlider.value, 10);
         const tol = Math.max(18, 45 + (sens - 55) * 0.8);
+        const fgClean = openMask(mask, A);
         targets.forEach(t => {
+          if (t.ref && t.ref.rgb) {
+            let ref = { ...t.ref, tolC: Math.max(25, 55 + (sens - 55)) };
+            if (ref.imgW && ref.imgW !== A.sw) ref.area = ref.area * (A.sw / ref.imgW) ** 2;
+            const r = findObjects(fgClean, A, roiArea, ref);
+            splitTotal += r.splitCount; medSum += r.median; rejTotal += r.rejected;
+            r.found.forEach(f => all.push({ ...f, label: t.key, cd: Math.hypot(f.rgb[0] - t.rgb[0], f.rgb[1] - t.rgb[1], f.rgb[2] - t.rgb[2]) }));
+            return;
+          }
           let m = new Uint8Array(sw * sh), mOnly = new Uint8Array(sw * sh), fgHits = 0;
           for (let y = ry0; y <= ry1; y++) for (let x = rx0; x <= rx1; x++) {
             const idx = y * sw + x, i = idx * 4;
@@ -1207,10 +1299,18 @@
           }
           // 背景とほぼ同じ色の物を指定したときは、色だけで探す
           if (fgHits < 20) m = mOnly;
-          const r = findObjects(openMask(m, A), A, roiArea);
+          let ref = t.ref;
+          if (ref && ref.imgW && ref.imgW !== A.sw) ref = { ...ref, area: ref.area * (A.sw / ref.imgW) ** 2 };
+          const r = findObjects(openMask(m, A), A, roiArea, ref);
           splitTotal += r.splitCount; medSum += r.median; rejTotal += r.rejected;
-          r.found.forEach(f => all.push({ ...f, label: t.key }));
+          r.found.forEach(f => all.push({ ...f, label: t.key, cd: 0 }));
         });
+        // 同じ物が2つの指定に当てはまったら、色の近いほうだけ残す
+        all.sort((a, b) => a.cd - b.cd);
+        const minGap = Math.sqrt(Math.max(1, medSum / targets.length)) * 0.4;
+        for (let i = all.length - 1; i >= 0; i--) {
+          if (all.slice(0, i).some(o => Math.hypot(o.x - all[i].x, o.y - all[i].y) < minGap)) all.splice(i, 1);
+        }
         lastStats = { median: medSum / targets.length, splitCount: splitTotal, rejected: rejTotal, bg: info.bg, targeted: true };
         return all.map(f => ({
           id: 'p_' + String(nextPinId++).padStart(3, '0'),
@@ -1238,9 +1338,18 @@
     }
 
     // マスクから物を見つけ、大きさをそろえ、くっついた物を分ける
-    function findObjects(clean, A, roiArea) {
-      const { sw } = A;
-      let comps = components(solidify(clean, A), A).filter(c => c.area <= roiArea * 0.45);
+    function findObjects(clean, A, roiArea, ref) {
+      const { sw, rx0, ry0, rx1, ry1 } = A;
+      const solid = solidify(clean, A);
+      let comps = components(solid, A).filter(c => c.area <= roiArea * 0.45);
+      const E = A.E || (A.E = edgeMap(A));
+      comps.forEach(c => compFeatures(c, A, E, solid));
+      // 床（背景）のふつうの輪郭の強さ
+      if (A.bgEdge == null) {
+        const vals = [];
+        for (let y = ry0; y <= ry1; y += 2) for (let x = rx0; x <= rx1; x += 2) vals.push(E[y * sw + x]);
+        A.bgEdge = medianOf(vals);
+      }
 
       // 最小サイズ：スライダーは「下限」。基本は写真の中の大きさから自動で決める
       const minSize = parseInt(minSizeSlider.value, 10);
@@ -1252,9 +1361,20 @@
       let median = 0;
       { const tot = areas.reduce((p, a) => p + a, 0); let acc = 0;
         for (const a of areas) { acc += a; if (acc >= tot / 2) { median = a; break; } } }
-      comps = comps.filter(c => c.area >= median * 0.35);
+      // 見本があれば、1個分の大きさは見本の大きさにする
+      if (ref && ref.area) median = ref.area;
+      comps = comps.filter(c => c.area >= median * (ref && ref.area ? 0.4 : 0.35));
       let rejected = 0;
       comps = comps.filter(c => {
+        // 輪郭がぼんやりした塊（影・木目のムラ）は数えない
+        if (c.edge < Math.max(4, A.bgEdge * 1.3)) { rejected++; return false; }
+        // 見本の平均色から離れすぎた塊は数えない（模様のある商品も、全体の色で比べる）
+        if (ref && ref.rgb && Math.hypot(c.rgb[0] - ref.rgb[0], c.rgb[1] - ref.rgb[1], c.rgb[2] - ref.rgb[2]) > ref.tolC) { rejected++; return false; }
+        if (ref && ref.area && c.area <= median * 1.6) {
+          // 1個分の大きさの候補は、見本と形・輪郭が近いものだけ
+          if (ref.elong && (c.elong > ref.elong * 1.45 || c.elong < ref.elong / 1.45)) { rejected++; return false; }
+          if (ref.edge && c.edge < ref.edge * 0.4) { rejected++; return false; }
+        }
         // 写真のふちにかかった、半端な大きさ・いびつな形の塊は数えない
         if (c.touch && (c.area < median * 0.6 || c.fill < 0.45)) { rejected++; return false; }
         // 大きくていびつな塊は「背景のムラ」として数えない
@@ -1269,10 +1389,14 @@
         let n = 1;
         if (doSplit && median > 0 && c.area > median * 1.6) n = Math.min(40, Math.round(c.area / median));
         // 大きさだけでは2個分に見えなくても、細長い形（丸や四角より詰まっていない）なら、くっついた2個以上とみなす
-        else if (doSplit && median > 0 && c.area > median * 1.2 && c.fill < 0.62) n = Math.max(2, Math.round(c.area / median));
+        else if (doSplit && median > 0 && c.area > median * 1.2 && c.fill < 0.62 &&
+                 (!ref || !ref.elong || c.elong > ref.elong * 1.5)) n = Math.max(2, Math.round(c.area / median));
         if (n > 1) {
+          const parts = splitBlob(c.px, n, sw);
+          // 見本があるときは、分けた1個ずつが見本と同じ形のときだけ数える
+          if (ref && ref.elong && parts.some(p => p.elong > ref.elong * 1.45 || p.elong < ref.elong / 1.45)) { rejected++; return; }
           splitCount++;
-          splitBlob(c.px, n, sw).forEach(p => found.push({ x: p.x, y: p.y, rgb: c.rgb }));
+          parts.forEach(p => found.push({ x: p.x, y: p.y, rgb: c.rgb }));
         } else {
           let sx = 0, sy = 0;
           c.px.forEach(i => { sx += i % sw; sy += (i / sw) | 0; });
