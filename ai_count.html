@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>AIカウント 試作版 step6 (自動カウント / オフライン)</title>
+  <title>AIカウント 試作版 step7 (自動カウント / オフライン)</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -1258,6 +1258,11 @@
           if (cy < ry1 && mask[cur + sw] && !visited[cur + sw]) { visited[cur + sw] = 1; queue[tail++] = cur + sw; }
         }
         const a = px.length;
+        // 塊の色は平均ではなく中央値（反射・ロゴ・ラベルなど一部の色に引っぱられない）
+        const hR = new Uint32Array(256), hG = new Uint32Array(256), hB = new Uint32Array(256);
+        for (const i of px) { hR[data[i * 4]]++; hG[data[i * 4 + 1]]++; hB[data[i * 4 + 2]]++; }
+        const hm = h => { let acc = 0; for (let v = 0; v < 256; v++) { acc += h[v]; if (acc * 2 >= a) return v; } return 255; };
+        sr = hm(hR) * a; sg = hm(hG) * a; sb = hm(hB) * a;
         const fill = a / ((maxx - minx + 1) * (maxy - miny + 1)); // 外枠に対する詰まり具合（丸≒0.79、四角≒1）
         const touch = minx <= rx0 + 1 || maxx >= rx1 - 1 || miny <= ry0 + 1 || maxy >= ry1 - 1;
         comps.push({ px, area: a, rgb: [sr / a, sg / a, sb / a], fill, touch });
@@ -1394,12 +1399,19 @@
       const minSize = parseInt(minSizeSlider.value, 10);
       const floor = Math.max(4, Math.round((minSize * minSize) / 14));
       comps = comps.filter(c => c.area >= floor);
-      // 1個分の大きさは、形の整った塊から決める
+      // 1個分の大きさは「1個に見える整った塊」の数の中央値で決める。
+      // コードやキーボードのような大きな物に引っぱられないよう、面積ではなく個数で数える
+      const single = comps.filter(c => c.fill >= 0.5 && c.elong < 2.2 && !c.touch && c.edge >= Math.max(4, A.bgEdge * 1.3));
       const good = comps.filter(c => c.fill >= 0.45 && !c.touch);
-      const areas = (good.length ? good : comps).map(c => c.area).sort((a, b) => a - b);
       let median = 0;
-      { const tot = areas.reduce((p, a) => p + a, 0); let acc = 0;
-        for (const a of areas) { acc += a; if (acc >= tot / 2) { median = a; break; } } }
+      if (single.length >= 3) {
+        const a = single.map(c => c.area).sort((p, q) => p - q);
+        median = a[a.length >> 1];
+      } else {
+        const areas = (good.length ? good : comps).map(c => c.area).sort((a, b) => a - b);
+        const tot = areas.reduce((p, a) => p + a, 0); let acc = 0;
+        for (const a of areas) { acc += a; if (acc >= tot / 2) { median = a; break; } }
+      }
       // 見本があれば、1個分の大きさは見本の大きさにする
       if (ref && ref.area) median = ref.area;
       comps = comps.filter(c => c.area >= median * (ref && ref.area ? 0.4 : 0.35));
@@ -1416,8 +1428,10 @@
         }
         // 写真のふちにかかった、半端な大きさ・いびつな形の塊は数えない
         if (c.touch && (c.area < median * 0.6 || c.fill < 0.45)) { rejected++; return false; }
-        // 大きくていびつな塊は「背景のムラ」として数えない
-        if (c.area > median * 1.6 && (c.fill < 0.4 || c.area > median * 8)) { rejected++; return false; }
+        // 大きくていびつな塊は「背景のムラ」として数えない。
+        // ただし輪郭がくっきりした塊は、丸い物がいくつもくっついた山なので残して分ける
+        const crisp = c.edge >= Math.max(12, A.bgEdge * 4);
+        if (c.area > median * 1.6 && ((c.fill < 0.4 && !crisp) || c.area > median * (crisp ? 15 : 8))) { rejected++; return false; }
         return true;
       });
 
@@ -1433,7 +1447,11 @@
         if (n > 1) {
           const parts = splitBlob(c.px, n, sw);
           // 見本があるときは、分けた1個ずつが見本と同じ形のときだけ数える
-          if (ref && ref.elong && parts.some(p => p.elong > ref.elong * 1.45 || p.elong < ref.elong / 1.45)) { rejected++; return; }
+          // 分けた後の1個ずつは形が少しゆがむので、半分以上が見本の形と大きく違うときだけ数えない
+          if (ref && ref.elong) {
+            const bad = parts.filter(p => p.elong > ref.elong * 1.6 || p.elong < ref.elong / 1.6).length;
+            if (bad * 2 > parts.length) { rejected++; return; }
+          }
           splitCount++;
           parts.forEach(p => found.push({ x: p.x, y: p.y, rgb: c.rgb }));
         } else {
