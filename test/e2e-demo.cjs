@@ -70,6 +70,20 @@ const idb = (page, fn) => page.evaluate(fn);
   const mBad = await forbiddenText(m);
   check(mBad.length === 0, '母艦：画面・説明文に合言葉・QR初期設定・暗号キーの記述が無い' + (mBad.length ? `（${mBad}）` : ''));
 
+  // 使い方（説明書）：母艦の中にあり、ボタンで開閉できる
+  check(await m.locator('#helpBtn').isVisible(), '母艦：ヘッダーに「使い方」ボタンがある');
+  await m.click('#helpBtn');
+  const helpOk = await m.evaluate(() => { const d = document.getElementById('dlgHelp'); const h = [...d.querySelectorAll('h4')].map((x) => x.textContent); return { open: d.open, n: h.length, t: d.textContent }; });
+  check(helpOk.open && helpOk.n >= 10, `母艦：使い方が開き、見出しが ${helpOk.n} 項目ある`);
+  check(['このPDFを即プリント', '印刷済にする', '期限切れリスト配信', 'ログアウト', '100%', '困ったとき'].every((w) => helpOk.t.includes(w)), '母艦：使い方に、印刷・ログアウト・期限切れ配信・倍率・困ったときの説明がある');
+  // 説明書の中のボタン名が、実際の画面のボタン名と一致している（画面を変えたら説明も直す）
+  const btnNames = await m.evaluate(() => [...document.querySelectorAll('#dlgHelp .btnname')].map((x) => x.textContent.trim()));
+  const realText = await m.evaluate(() => [...document.querySelectorAll('body *:not(#dlgHelp):not(#dlgHelp *)')].map((e) => (e.children.length === 0 ? e.textContent : '') + ' ' + (e.title || '') + ' ' + (e.placeholder || '')).join('|'));
+  const missingBtn = [...new Set(btnNames)].filter((n) => !realText.includes(n));
+  check(missingBtn.length === 0, '母艦：使い方のボタン名が実際の画面と一致している' + (missingBtn.length ? `（${missingBtn}）` : ''));
+  await m.click('#helpClose');
+  check(await m.locator('#dlgHelp').evaluate((d) => !d.open), '母艦：使い方を閉じられる');
+
   // 旧形式（暗号化）のデータ
   await m.selectOption('#fStatus', 'all');
   const legacyRow = m.locator('#list tr', { hasText: '旧形式（暗号化）のデータ' });

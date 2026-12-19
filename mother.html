@@ -80,6 +80,22 @@
   #dlgQr{text-align:center;width:min(520px,92vw)}
   #dlgQr img{width:280px;height:280px;image-rendering:pixelated;margin:6px auto 10px;display:block}
   #qrUrl{font-family:ui-monospace,Menlo,monospace;font-size:12.5px;background:#f4f7fa;border-radius:7px;padding:8px;word-break:break-all;margin:8px 0}
+  /* 使い方（説明書） */
+  #dlgHelp{width:min(820px,94vw);max-height:90vh;padding:0;overflow:hidden}
+  #dlgHelp[open]{display:flex;flex-direction:column}
+  #dlgHelp .hhead{display:flex;align-items:center;gap:10px;padding:16px 22px;border-bottom:1px solid var(--line);flex-shrink:0}
+  #dlgHelp .hhead h3{margin:0;flex:1}
+  #dlgHelp .hbody{overflow:auto;padding:6px 26px 24px;font-size:15px;line-height:1.85}
+  #dlgHelp h4{font-size:17px;margin:26px 0 6px;padding:6px 10px;background:#eef2f6;border-left:5px solid var(--blue);border-radius:4px}
+  #dlgHelp ol,#dlgHelp ul{margin:6px 0;padding-left:26px}
+  #dlgHelp li{margin:4px 0}
+  #dlgHelp .tip{background:#fff8e1;border-left:5px solid #f0b400;border-radius:4px;padding:8px 12px;margin:10px 0;font-size:14px}
+  #dlgHelp .ng{background:#fdecec;border-left:5px solid var(--red);border-radius:4px;padding:8px 12px;margin:10px 0;font-size:14px}
+  #dlgHelp .btnname{display:inline-block;border:1px solid #b9c4d0;background:#f6f8fa;border-radius:6px;padding:0 8px;font-weight:700;font-size:13.5px;white-space:nowrap}
+  #dlgHelp table.faq{border-collapse:collapse;width:100%;font-size:14px}
+  #dlgHelp table.faq th,#dlgHelp table.faq td{border:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}
+  #dlgHelp table.faq th{background:#f4f7fa;width:32%}
+  #helpLink{background:none;border:0;color:var(--blue);text-decoration:underline;cursor:pointer;font-size:13.5px;margin-top:10px;padding:0}
   #dlgQr ol{text-align:left;font-size:13.5px;line-height:1.8;margin:10px 0 0;padding-left:22px}
   /* 受信一覧／棚の進捗 の切り替え */
   .tabs{display:flex;gap:3px;background:#eef2f6;border-radius:9px;padding:3px;margin-left:auto}
@@ -177,7 +193,7 @@
     <div class="head-right">
       <div class="tools">
         <div class="row1"><label style="font-size:13px;color:var(--sub)">受信日 <input type="date" id="day"></label><span id="conn" class="conn">接続確認中</span></div>
-        <div class="row2"><span id="who"></span><button id="masterBtn" style="display:none" title="期限切れリスト（Excel/CSV）を全端末へ配信">期限切れリスト配信</button><button id="logoutBtn" style="display:none">ログアウト</button></div>
+        <div class="row2"><span id="who"></span><button id="helpBtn" title="使い方（説明書）を開く">使い方</button><button id="masterBtn" style="display:none" title="期限切れリスト（Excel/CSV）を全端末へ配信">期限切れリスト配信</button><button id="logoutBtn" style="display:none">ログアウト</button></div>
       </div>
       <button class="qr" id="qrBtn" title="端末用のQRコードを大きく表示">
         <img id="qrImg" alt="端末用QRコード">
@@ -194,6 +210,7 @@
     <label>パスワード<input type="password" id="pass" autocomplete="current-password" required></label>
     <div class="err" id="loginErr"></div>
     <button class="primary" style="width:100%">ログイン</button>
+    <div style="text-align:center"><button type="button" id="helpLink">はじめての方は「使い方」を見る</button></div>
   </form>
 </div>
 
@@ -272,6 +289,104 @@
   </section>
 </main>
 
+<dialog id="dlgHelp">
+  <div class="hhead"><h3>母艦の使い方（はじめての方へ）</h3><button class="primary" id="helpClose">閉じる</button></div>
+  <div class="hbody">
+    <h4>1. この画面は何をするところ？</h4>
+    <p>倉庫でスマホを使って数えた<b>棚卸しのデータ</b>が、ここ（母艦のパソコン）に自動で届きます。パソコンでは、届いたデータを<b>確認して、紙に印刷する</b>のが主な仕事です。</p>
+    <p>パソコンのキーボードで入力する作業はほとんどありません。<b>「ログイン」→「一覧から選ぶ」→「印刷」</b>の3つだけ覚えれば大丈夫です。</p>
+
+    <h4>2. 毎日の流れ（これだけ覚えればOK）</h4>
+    <ol>
+      <li><b>ログインする</b>：パスワードを入れて<span class="btnname">ログイン</span>を押します（4で説明）。</li>
+      <li><b>左の一覧から1つ選ぶ</b>：「状態」が<span class="btnname">未印刷</span>のものをクリックします。すると右側に、印刷される紙の見本（PDF）が出ます。</li>
+      <li><b>紙の見本を確認する</b>：担当者の番号・ゴンドラ・棚が合っているか、ざっと見ます。</li>
+      <li><b>印刷する</b>：右上の<span class="btnname">このPDFを即プリント</span>を押します。印刷の画面が出たら、そこでも「印刷」を押します（5で説明）。</li>
+      <li><b>印刷できたか聞かれる</b>：「印刷できましたか？」と出るので、紙が出たら<span class="btnname">印刷済にする</span>を押します。次の未印刷が自動で選ばれます。</li>
+      <li>2〜5を、未印刷がなくなるまで繰り返します。</li>
+    </ol>
+    <div class="tip">うまく紙が出なかったときは「まだ（未印刷のまま）」を押してください。そのデータは未印刷のまま残るので、あとでもう一度印刷できます。</div>
+
+    <h4>3. 画面の見方</h4>
+    <ul>
+      <li><b>左側（受信一覧）</b>：スマホから届いたデータの一覧です。1行が「1つの棚」です。新しく届くと、自動で増えます（画面を更新する必要はありません）。</li>
+      <li><b>右側（プレビューと印刷）</b>：選んだ棚の、印刷される紙の見本です。</li>
+      <li><b>右上の「接続中（自動更新）」</b>：緑なら正常です。「未接続」と出たら、パソコンのインターネットを確認してください（10の「困ったとき」を見てください）。</li>
+      <li><b>受信日</b>：見たい日を選べます。ふだんは今日のままで大丈夫です。</li>
+      <li><b>一覧の上の絞り込み</b>：「未印刷のみ」にしておくと、まだ印刷していないものだけが見えます。担当者の番号や棚の番号を入れて探すこともできます。</li>
+      <li><b>「期限切れあり」にチェック</b>：期限切れの商品が見つかった棚だけを表示します。</li>
+    </ul>
+
+    <h4>4. ログインとログアウト</h4>
+    <ol>
+      <li>最初の画面に<b>パスワード欄</b>が出ます。決められたパスワードを入れて<span class="btnname">ログイン</span>を押します。</li>
+      <li>入れ間違えると「ログインできませんでした」と出ます。もう一度、正しく入れ直してください（大文字・小文字、数字に注意）。</li>
+      <li>仕事が終わったら、右上の<span class="btnname">ログアウト</span>を押します。</li>
+    </ol>
+    <div class="tip">30分間なにも操作しないと、<b>自動でログアウト</b>します（残り1分で上に予告が出ます。マウスを動かせばそのまま続けられます）。ログアウトしても届いたデータは消えません。もう一度ログインすれば見られます。</div>
+
+    <h4>5. 印刷のコツ（大事です）</h4>
+    <p>バーコードを正しく読み取るために、<b>紙の大きさを変えずに印刷</b>します。</p>
+    <ol>
+      <li>印刷の画面（Chromeの印刷画面）で、<b>「倍率」または「拡大/縮小」を「100%」または「実際のサイズ」</b>にします。</li>
+      <li><b>「ページに合わせる」「用紙に合わせる」は選ばないでください。</b>バーコードが小さくなって、読めなくなることがあります。</li>
+      <li>用紙は<b>A4</b>です。</li>
+      <li>初めて印刷するときだけ、紙の上のヘッダー枠の横の長さが<b>定規で190mm</b>になっているか確かめてください。</li>
+    </ol>
+    <div class="ng">印刷の画面で「ページに合わせる」になっていると、バーコードがうまく読めません。必ず「100%（実際のサイズ）」にしてください。</div>
+
+    <h4>6. 「棚の進捗」で全体を見る</h4>
+    <p>左上の<span class="btnname">棚の進捗</span>を押すと、「どの棚が届いて、どれが印刷済みか」が一目でわかります。<span class="btnname">受信一覧</span>を押すと元に戻ります。</p>
+    <ul>
+      <li><b>緑</b>＝印刷済み　／　<b>黄</b>＝未印刷（届いているが、まだ印刷していない）</li>
+      <li>棚の色のボタンをクリックすると、その棚の紙の見本が出ます。</li>
+      <li>数字は、DPT（売場の区分）とゴンドラ（棚の列）ごとの件数です。</li>
+      <li>応用：<span class="btnname">予定の棚一覧を読み込む</span>で、予定の棚が書かれたExcelかCSVを選ぶと、<b>まだ届いていない棚が赤</b>で出ます（「予定を外す」で消せます）。使わなくても問題ありません。</li>
+    </ul>
+    <p><b>「端末の状況」</b>：どのスマホがいつ連絡してきたかの一覧です。<b>赤や黄色</b>の端末は、スマホ側で送れていないデータがあるかもしれないので、スマホを持っている人に声をかけてください。</p>
+
+    <h4>7. 期限切れリストを配ってみる（必要なときだけ）</h4>
+    <p>期限切れの商品のJANコード一覧を、すべてのスマホに配る操作です。<b>配ると、スマホが期限切れの商品を読んだときに赤い警告が出ます。</b>リストを更新したいときだけ行います。</p>
+    <ol>
+      <li>右上の<span class="btnname">期限切れリスト配信</span>を押します。</li>
+      <li>「ファイル」で、期限切れリストのExcel（.xlsx）またはCSVを選びます。</li>
+      <li>「JANの列」が正しいか確認します（有効なJANの件数が出ます。13桁のバーコード番号の列を選びます）。</li>
+      <li><span class="btnname">配信する</span>を押します。終わるまで待ってください。</li>
+      <li>スマホ側は、アプリを開いたときに自動で受け取ります。</li>
+    </ol>
+    <div class="tip">新しく配ると、前のリストは<b>入れ替わります</b>（追加ではありません）。リストは毎回「最新のもの全部」を選んでください。</div>
+
+    <h4>8. スマホ（端末）を開く：QRコード</h4>
+    <p>右上の<span class="btnname">端末で開く</span>（QRコード）を押すと、大きなQRコードが出ます。スマホのカメラで読み取ると、スマホ用の棚卸しアプリが開きます。はじめてスマホを使う人に見せるときに使います。</p>
+
+    <h4>9. 間違えたとき</h4>
+    <ul>
+      <li><b>印刷済にしてしまったが、本当は印刷できていない</b>：その棚を選んで<span class="btnname">未印刷に戻す</span>を押します。</li>
+      <li><b>もう一度印刷したい</b>：同じ棚を選んで、もう一度<span class="btnname">このPDFを即プリント</span>を押します。</li>
+      <li><b>いらないデータを消したい</b>：棚を選んで<span class="btnname">削除</span>を押し、確認で<span class="btnname">削除する</span>を押します。<b>削除すると元に戻せません。</b>よく確かめてから押してください。</li>
+      <li><b>一覧をExcelで保存したい</b>：一覧の下の<span class="btnname">表示中をCSV出力</span>を押します（表示している分だけ保存されます）。</li>
+    </ul>
+    <div class="tip">届いてから25日たったデータは、自動で消えます。長く残したいときは、先にCSV出力で保存してください。</div>
+
+    <h4>10. 困ったとき</h4>
+    <table class="faq">
+      <tr><th>ログインできない</th><td>パスワードを入れ直してください。数字・文字の入れ間違いが多いです。何度やってもだめなら、管理する人に連絡してください。</td></tr>
+      <tr><th>「未接続」と出る</th><td>パソコンがインターネットにつながっているか確認します。つながっているのに直らないときは、キーボードの <b>Ctrl+Shift+R</b>（Macは Cmd+Shift+R）で、ページを読み込み直します。</td></tr>
+      <tr><th>スマホのデータが届かない</th><td>まず受信日が「今日」か確認します。次に、「未印刷のみ」になっていないか（印刷済みに入っていないか）見ます。それでも無ければ、スマホ側の「送信状況」で送れているかを確認してもらいます。</td></tr>
+      <tr><th>印刷が小さい／バーコードが読めない</th><td>印刷の画面で「100%（実際のサイズ）」にして、もう一度印刷します（5を見てください）。</td></tr>
+      <tr><th>印刷の画面が出ない</th><td>ブラウザ（Chrome）で、ポップアップや印刷がブロックされていないか確認します。右側のプレビューが出ているときは、プレビューの上で右クリック→「印刷」でも印刷できます。</td></tr>
+      <tr><th>「旧形式（暗号化）」と出た灰色の行</th><td>古い版で送られたデータです。印刷はできません。いらなければ削除してください。</td></tr>
+      <tr><th>画面が真っ白／動かない</th><td>Ctrl+Shift+R（Macは Cmd+Shift+R）で読み込み直します。それでもだめなら、管理する人に連絡してください。</td></tr>
+    </table>
+
+    <h4>11. 使い終わったら</h4>
+    <ol>
+      <li>印刷したものが全部<b>印刷済</b>になっているか確認します（「棚の進捗」で黄色が残っていないか見ます）。</li>
+      <li>右上の<span class="btnname">ログアウト</span>を押します。</li>
+      <li>ブラウザを閉じて終わりです。</li>
+    </ol>
+  </div>
+</dialog>
 <dialog id="dlgPrinted">
   <h3>印刷できましたか？</h3>
   <div id="dlgPrintedText"></div>
@@ -1017,6 +1132,10 @@ function qrDataUrl(text, cell) {
 try { $('qrImg').src = qrDataUrl(terminalUrl, 3); $('qrBig').src = qrDataUrl(terminalUrl, 8); } catch (e) { $('qrBtn').style.display = 'none'; }
 $('qrUrl').textContent = terminalUrl;
 $('qrBtn').onclick = () => $('dlgQr').showModal();
+// 使い方（説明書）
+const openHelp = () => { $('dlgHelp').showModal(); $('dlgHelp').querySelector('.hbody').scrollTop = 0; };
+$('helpBtn').onclick = openHelp; $('helpLink').onclick = openHelp;
+$('helpClose').onclick = () => $('dlgHelp').close();
 $('qrClose').onclick = () => $('dlgQr').close();
 $('qrCopy').onclick = async () => { try { await navigator.clipboard.writeText(terminalUrl); toast('URLをコピーしました'); } catch (e) { toast('コピーできませんでした'); } };
 
