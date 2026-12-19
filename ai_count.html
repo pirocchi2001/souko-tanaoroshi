@@ -77,6 +77,7 @@
       display: flex;
       gap: 8px;
     }
+    .file-row .btn-big { font-size: 14px; padding-left: 4px; padding-right: 4px; white-space: nowrap; }
     .file-row label, .btn {
       flex: 1;
       display: inline-flex;
@@ -352,10 +353,11 @@
       <div class="file-row">
         <button class="btn btn-primary btn-big" id="camBtn" type="button">📸 カメラで撮る</button>
         <button class="btn btn-big" id="pickBtn" type="button">🖼️ 写真を選ぶ</button>
+        <button class="btn btn-big" id="pasteBtn" type="button">📋 貼り付け</button>
       </div>
       <input type="file" id="cameraInput" accept="image/*" capture="environment">
       <input type="file" id="fileInput" accept="image/*">
-      <div class="hint">撮るだけで自動で数えます。同じ商品だけを並べ、床や台の上で真上から撮ると正確です。</div>
+      <div class="hint">撮るだけで自動で数えます（スクショは Ctrl+V で貼り付け・ドラッグでもOK）。同じ商品だけを並べ、床や台の上で真上から撮ると正確です。</div>
     </div>
 
     <!-- 2. キャンバス表示 -->
@@ -570,13 +572,50 @@
     function handleFile(e) {
       const file = e.target.files[0];
       if (!file) return;
-      const url = URL.createObjectURL(file);
-      const img = new Image();
-      img.onload = () => { loadImage(img, img.naturalWidth, img.naturalHeight); URL.revokeObjectURL(url); };
-      img.onerror = () => showToast('この写真は読み込めませんでした');
-      img.src = url;
+      loadBlob(file);
       e.target.value = '';
     }
+
+    // 写真（ファイル・貼り付け・ドロップ・クリップボード）を読み込む
+    function loadBlob(blob) {
+      const url = URL.createObjectURL(blob);
+      const img = new Image();
+      img.onload = () => { loadImage(img, img.naturalWidth, img.naturalHeight); URL.revokeObjectURL(url); };
+      img.onerror = () => { URL.revokeObjectURL(url); showToast('この写真は読み込めませんでした'); };
+      img.src = url;
+    }
+    function imageFromItems(items) {
+      for (const it of items || []) if (it.kind === 'file' && /^image\//.test(it.type)) return it.getAsFile();
+      return null;
+    }
+    // Ctrl+V / 長押し→貼り付け（スクリーンショットのコピペ）
+    document.addEventListener('paste', (e) => {
+      const f = imageFromItems(e.clipboardData && e.clipboardData.items);
+      if (!f) return;
+      e.preventDefault();
+      loadBlob(f);
+      showToast('貼り付けた画像を読み込みました');
+    });
+    // ドラッグ＆ドロップ（PC）
+    document.addEventListener('dragover', (e) => e.preventDefault());
+    document.addEventListener('drop', (e) => {
+      const f = [...(e.dataTransfer ? e.dataTransfer.files : [])].find((x) => /^image\//.test(x.type));
+      e.preventDefault();
+      if (f) loadBlob(f);
+    });
+    // 「貼り付け」ボタン（クリップボードの画像を読む。スマホ・https で使える）
+    document.getElementById('pasteBtn').addEventListener('click', async () => {
+      try {
+        if (!navigator.clipboard || !navigator.clipboard.read) throw new Error('no-clipboard');
+        for (const item of await navigator.clipboard.read()) {
+          const type = item.types.find((t) => /^image\//.test(t));
+          if (type) { loadBlob(await item.getType(type)); showToast('貼り付けた画像を読み込みました'); return; }
+        }
+        showToast('クリップボードに画像がありません。先にスクリーンショットをコピーしてください');
+      } catch (err) {
+        showToast('貼り付けできませんでした。PCなら Ctrl+V、スマホは「写真を選ぶ」で選んでください');
+      }
+    });
 
     function loadImage(src, iw, ih) {
       const maxSide = 1024;

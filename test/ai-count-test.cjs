@@ -66,6 +66,23 @@ async function tapImage(page, imgW, imgH, X, Y) {
     await page.close();
   }
 
+  console.log('■ 貼り付け（スクリーンショットのコピペ）');
+  {
+    const page = await browser.newPage({ viewport: { width: 412, height: 900 } });
+    await page.goto(PAGE);
+    const b64 = fs.readFileSync(path.join(DIR, 'dots.jpg')).toString('base64');
+    await page.evaluate((b64) => {
+      const bin = atob(b64), u = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+      const dt = new DataTransfer();
+      dt.items.add(new File([u], 'shot.png', { type: 'image/png' }));
+      document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    }, b64);
+    await page.waitForTimeout(1500);
+    check((await total(page)) === 20, 'Ctrl+V で画像を貼り付け → 20個');
+    await page.close();
+  }
+
   console.log('■ 数える物の指定（見本タップ）');
   {
     const { page } = await open(browser, 'erasers.jpg');
