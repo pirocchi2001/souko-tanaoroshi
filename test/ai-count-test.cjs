@@ -83,6 +83,32 @@ async function tapImage(page, imgW, imgH, X, Y) {
     await page.close();
   }
 
+  console.log('■ AIで数える（Workerは模擬）');
+  {
+    const page = await browser.newPage({ viewport: { width: 412, height: 900 } });
+    page.on('dialog', (d) => d.accept('test-token'));
+    let sent = null;
+    await page.route('https://ai-count-worker.nengajo-sim.workers.dev/**', async (r) => {
+      const req = r.request();
+      const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+      if (req.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors });
+      sent = { token: req.headers()['x-access-token'], body: JSON.parse(req.postData()) };
+      r.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/json' },
+        body: JSON.stringify({ model: 'mock', points: [{ x: .2, y: .2 }, { x: .5, y: .5 }, { x: .8, y: .3 }] }) });
+    });
+    await page.goto(PAGE);
+    await page.setInputFiles('#fileInput', path.join(DIR, 'dots.jpg'));
+    await page.waitForTimeout(1500);
+    await page.fill('#aiTarget', '丸');
+    await page.click('#aiBtn');
+    await page.waitForTimeout(1000);
+    check((await total(page)) === 3, 'AIの点3つが印になる（合計3個）');
+    check(sent && sent.token === 'test-token' && sent.body.target === '丸' && sent.body.image.length > 100, '合言葉・名前・画像がWorkerに送られる');
+    const srcs = await page.evaluate(() => pins.map((p) => p.source));
+    check(srcs.length === 3 && srcs.every((x) => x === 'ai'), '印の source は ai');
+    await page.close();
+  }
+
   console.log('■ 数える物の指定（見本タップ）');
   {
     const { page } = await open(browser, 'erasers.jpg');

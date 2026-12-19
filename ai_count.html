@@ -375,6 +375,11 @@
         <button class="btn" type="button" id="targetBtn" onclick="toggleTarget()">👆 数える物を指定</button>
         <button class="btn" type="button" id="roiBtn" onclick="toggleRoi()">⬜ 範囲を囲み直す</button>
       </div>
+      <div class="file-row" style="margin-top:8px;">
+        <input type="text" id="aiTarget" placeholder="数える物の名前（任意・例：鉛筆）" style="flex:1;min-width:0;padding:10px;border-radius:10px;border:1px solid #334155;background:#0f172a;color:#e2e8f0;font-size:14px;">
+        <button class="btn btn-primary" type="button" id="aiBtn" style="white-space:nowrap;">🤖 AIで数える</button>
+      </div>
+      <div class="hint" id="aiHint">立てた束・フック・重なりなど、自動で合わないときに使います（写真をAI（Gemini 無料枠）に送ります。電波が必要）。</div>
       <div class="target-row" id="targetRow" hidden></div>
       <div class="tool-row">
         <button class="btn" type="button" onclick="undoPins()">↩ 戻す</button>
@@ -1537,6 +1542,37 @@
       updateResultLine(detected.length, manualPins.length);
       if (!quiet) showToast(`${detected.length}個を自動で見つけました`);
     }
+
+    // AIで数える：写真をWorker経由でGeminiに送り、物の位置（点）を印にする。手で付けた印は残す
+    const AI_URL = 'https://ai-count-worker.nengajo-sim.workers.dev';
+    async function runAiCount() {
+      if (!sourceImage) { showToast('先に写真を読み込んでください'); return; }
+      let token = localStorage.getItem('aiCountToken');
+      if (!token) { token = (prompt('AIで数える合言葉を入力してください（最初の1回だけ）') || '').trim(); if (!token) return; }
+      const btn = document.getElementById('aiBtn'), hint = document.getElementById('aiHint');
+      btn.disabled = true; const old = btn.textContent; btn.textContent = '⏳ 数えています…';
+      try {
+        const image = sourceImage.toDataURL('image/jpeg', 0.85).split(',')[1];
+        const r = await fetch(AI_URL, { method: 'POST', headers: { 'content-type': 'application/json', 'x-access-token': token },
+          body: JSON.stringify({ image, mime: 'image/jpeg', target: document.getElementById('aiTarget').value.trim() }) });
+        const j = await r.json().catch(() => ({}));
+        if (r.status === 401) { localStorage.removeItem('aiCountToken'); throw new Error('合言葉が違います。もう一度押して入力してください'); }
+        if (!r.ok) throw new Error(j.error || ('エラー ' + r.status));
+        localStorage.setItem('aiCountToken', token);
+        pushHistory();
+        const manualPins = pins.filter(p => p.source === 'manual');
+        const found = (j.points || []).map(q => ({ id: 'p_' + String(nextPinId++).padStart(3, '0'), x: q.x, y: q.y, label: COLOR_KEYS[0], source: 'ai' }));
+        pins = manualPins.concat(found);
+        render();
+        const el = document.getElementById('resultLine');
+        el.textContent = `AIが${found.length}個を見つけました。` + (manualPins.length ? `（手で付けた印${manualPins.length}個はそのまま）` : '') + ' 違う所だけタップで直してください。';
+        el.classList.add('warn');
+        showToast(`AIが${found.length}個見つけました`);
+      } catch (e) {
+        showToast(e.message && e.message !== 'Failed to fetch' ? e.message : '通信できませんでした。電波を確認してください');
+      } finally { btn.disabled = false; btn.textContent = old; }
+    }
+    document.getElementById('aiBtn').addEventListener('click', runAiCount);
 
     function updateResultLine(nAuto, nManual) {
       const el = document.getElementById('resultLine');
