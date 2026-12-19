@@ -1,0 +1,1397 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>AIカウント 試作版 step4 (自動カウント / オフライン)</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-light: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-dark: #0284c7;
+      --danger: #ef4444;
+      --success: #22c55e;
+      --c1: #ef4444; /* 赤 */
+      --c2: #3b82f6; /* 青 */
+      --c3: #f59e0b; /* 黄 */
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+    header {
+      background: var(--panel);
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid #334155;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .badge-offline {
+      font-size: 11px;
+      background: rgba(34, 197, 94, 0.2);
+      color: #4ade80;
+      border: 1px solid rgba(34, 197, 94, 0.4);
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+    main {
+      flex: 1;
+      padding: 10px;
+      max-width: 720px;
+      width: 100%;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .card {
+      background: var(--panel);
+      border-radius: 12px;
+      padding: 10px;
+      border: 1px solid #334155;
+    }
+    .file-row {
+      display: flex;
+      gap: 8px;
+    }
+    .file-row label, .btn {
+      flex: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      background: var(--panel-light);
+      color: var(--text);
+      border: 1px solid #475569;
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: center;
+      user-select: none;
+    }
+    .btn:active, .file-row label:active { opacity: 0.8; transform: scale(0.99); }
+    .btn-primary {
+      background: var(--accent-dark);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .btn-success {
+      background: #15803d;
+      border-color: #22c55e;
+      color: #fff;
+    }
+    .btn-danger {
+      background: #991b1b;
+      border-color: #ef4444;
+      color: #fff;
+    }
+    .btn-sm {
+      padding: 7px 10px;
+      font-size: 12px;
+      border-radius: 8px;
+    }
+    input[type="file"] { display: none; }
+
+    /* Canvas area */
+    .canvas-wrap {
+      position: relative;
+      width: 100%;
+      background: #020617;
+      border-radius: 10px;
+      overflow: hidden;
+      min-height: 240px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      touch-action: none;
+      border: 1px solid #334155;
+    }
+    canvas {
+      display: block;
+      max-width: 100%;
+      height: auto;
+      cursor: crosshair;
+    }
+    .placeholder-text {
+      position: absolute;
+      color: var(--muted);
+      font-size: 14px;
+      text-align: center;
+      padding: 20px;
+      pointer-events: none;
+    }
+
+    /* Count Summary */
+    .summary-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .total-box {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+    }
+    .total-num {
+      font-size: 32px;
+      font-weight: 800;
+      color: var(--accent);
+      line-height: 1;
+    }
+    .total-sub {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .color-pills {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .color-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: #0f172a;
+      border: 2px solid transparent;
+      border-radius: 999px;
+      padding: 5px 10px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .color-pill.active {
+      border-color: #fff;
+      background: #1e293b;
+    }
+    .dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    /* Controls */
+    .section-title {
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 6px;
+      font-weight: 600;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .depth-group {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      width: 100%;
+    }
+    .depth-btn {
+      flex: 1;
+      min-width: 44px;
+      padding: 8px 4px;
+      background: #0f172a;
+      border: 1px solid #475569;
+      color: var(--text);
+      border-radius: 8px;
+      font-weight: 700;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    .depth-btn.active {
+      background: var(--accent-dark);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .slider-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 6px;
+      font-size: 13px;
+    }
+    .slider-row label {
+      min-width: 82px;
+      color: var(--muted);
+    }
+    .slider-row input[type="range"] {
+      flex: 1;
+      accent-color: var(--accent);
+    }
+    .slider-val {
+      min-width: 34px;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      font-weight: 700;
+    }
+    .mode-tabs {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+    .mode-tab {
+      flex: 1;
+      padding: 8px 6px;
+      font-size: 12px;
+      font-weight: 700;
+      background: #0f172a;
+      border: 1px solid #475569;
+      color: var(--muted);
+      border-radius: 8px;
+      cursor: pointer;
+      text-align: center;
+    }
+    .mode-tab.active {
+      background: rgba(56, 189, 248, 0.15);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .hint {
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.4;
+      margin-top: 6px;
+    }
+    .text-input {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid #475569;
+      background: #0f172a;
+      color: var(--text);
+      font-size: 14px;
+    }
+    .toast {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #0f172a;
+      border: 1px solid var(--accent);
+      color: #fff;
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      z-index: 50;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s;
+    }
+    .toast.show { opacity: 1; }
+
+    /* step3 追加 */
+    .btn-big { padding: 14px 12px; font-size: 16px; }
+    .result-line { font-size: 13px; margin-top: 6px; line-height: 1.5; }
+    .result-line.warn { color: #fbbf24; }
+    .tool-row { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+    .tool-row .btn { flex: 1 1 30%; min-height: 44px; }
+    .btn.on { background: rgba(250, 204, 21, 0.18); border-color: #facc15; color: #facc15; }
+    details.adv summary { cursor: pointer; font-weight: 700; font-size: 14px; padding: 6px 2px; list-style: none; }
+    details.adv summary::-webkit-details-marker { display: none; }
+    details.adv summary::before { content: '▸ '; }
+    details.adv[open] summary::before { content: '▾ '; }
+    select.sel { background:#0f172a;color:var(--text);border:1px solid #475569;border-radius:8px;padding:8px;font-size:14px;flex:1; }
+    #cam { position: fixed; inset: 0; background: #000; z-index: 60; display: flex; flex-direction: column; }
+    #cam[hidden] { display: none; }
+    #camBox { position: relative; flex: 1; display: grid; place-items: center; overflow: hidden; }
+    #camBox video { width: 100%; height: 100%; object-fit: contain; }
+    #camGuide { position: absolute; inset: 8%; border: 2px dashed rgba(255,255,255,.55); border-radius: 10px; pointer-events: none; }
+    #camTip { position: absolute; top: 10px; left: 10px; right: 10px; text-align: center; font-size: 13px; background: rgba(0,0,0,.55); border-radius: 8px; padding: 6px 10px; }
+    #camBar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px calc(14px + env(safe-area-inset-bottom)); }
+    #shutter { width: 74px; height: 74px; border-radius: 50%; border: 6px solid var(--accent); background: #fff; }
+    #mainCanvas { transform-origin: 0 0; will-change: transform; }
+    .target-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; font-size: 13px; }
+    .target-row[hidden] { display: none; }
+    .target-chip { display: inline-flex; align-items: center; gap: 6px; background: #0f172a; border: 1px solid #475569; border-radius: 999px; padding: 4px 6px 4px 10px; }
+    .target-chip button { background: transparent; border: 0; color: var(--muted); font-size: 16px; min-width: 32px; min-height: 32px; cursor: pointer; }
+    .zoom-badge { position: absolute; right: 8px; top: 8px; background: rgba(2,6,23,.7); color: #fff; font-size: 12px; border-radius: 999px; padding: 3px 9px; pointer-events: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>📷 写真で数える 試作版</h1>
+    <span class="badge-offline">完全オフライン</span>
+  </header>
+
+  <main>
+    <!-- 1. 写真入力 -->
+    <div class="card">
+      <div class="file-row">
+        <button class="btn btn-primary btn-big" id="camBtn" type="button">📸 カメラで撮る</button>
+        <button class="btn btn-big" id="pickBtn" type="button">🖼️ 写真を選ぶ</button>
+      </div>
+      <input type="file" id="cameraInput" accept="image/*" capture="environment">
+      <input type="file" id="fileInput" accept="image/*">
+      <div class="hint">撮るだけで自動で数えます。同じ商品だけを並べ、床や台の上で真上から撮ると正確です。</div>
+    </div>
+
+    <!-- 2. キャンバス表示 -->
+    <div class="card" style="padding:8px;">
+      <div class="canvas-wrap" id="canvasWrap">
+        <div class="placeholder-text" id="placeholderText">
+          上のボタンから写真を撮影・選択してください。<br>
+          （通信ゼロ・端末内だけで処理します）
+        </div>
+        <canvas id="mainCanvas"></canvas>
+        <div class="zoom-badge" id="zoomBadge" hidden>×1.0</div>
+      </div>
+      <div class="result-line" id="resultLine">写真を入れると、自動で印が付きます。違う所だけタップで直してください。</div>
+      <div class="tool-row">
+        <button class="btn" type="button" id="targetBtn" onclick="toggleTarget()">👆 数える物を指定</button>
+        <button class="btn" type="button" id="roiBtn" onclick="toggleRoi()">⬜ 範囲を囲み直す</button>
+      </div>
+      <div class="target-row" id="targetRow" hidden></div>
+      <div class="tool-row">
+        <button class="btn" type="button" onclick="undoPins()">↩ 戻す</button>
+        <button class="btn" type="button" onclick="resetView()">🔍 全体表示</button>
+        <button class="btn" type="button" onclick="runLocalDetect()">🔄 数え直す</button>
+      </div>
+      <div class="hint" id="modeHint">何もない所をタップで印を追加、印をタップで削除します。2本指で拡大・縮小できます。</div>
+    </div>
+
+    <!-- 3. 集計 -->
+    <div class="card">
+      <div class="summary-bar">
+        <div class="total-box">
+          <span class="total-num" id="totalCount">0</span>
+          <span style="font-size:15px;font-weight:700;">個</span>
+          <span class="total-sub" id="totalDetail">(見え: 0 × 奥行き: 1)</span>
+        </div>
+        <div class="color-pills">
+          <button class="color-pill active" id="pill-red" onclick="selectColor('red')">
+            <span class="dot" id="dot-red" style="background:var(--c1);"></span>
+            <span id="name-red">色A</span>: <span id="cnt-red">0</span>
+          </button>
+          <button class="color-pill" id="pill-blue" onclick="selectColor('blue')">
+            <span class="dot" id="dot-blue" style="background:var(--c2);"></span>
+            <span id="name-blue">色B</span>: <span id="cnt-blue">0</span>
+          </button>
+          <button class="color-pill" id="pill-yellow" onclick="selectColor('yellow')">
+            <span class="dot" id="dot-yellow" style="background:var(--c3);"></span>
+            <span id="name-yellow">色C</span>: <span id="cnt-yellow">0</span>
+          </button>
+        </div>
+      </div>
+
+      <div style="margin-top:10px;">
+        <div class="section-title">
+          <span>奥行き（列数・段数）の掛け算</span>
+          <span id="depthLabel">現在: ×1</span>
+        </div>
+        <div class="depth-group">
+          <button class="depth-btn active" data-depth="1" onclick="setDepth(1)">×1</button>
+          <button class="depth-btn" data-depth="2" onclick="setDepth(2)">×2</button>
+          <button class="depth-btn" data-depth="3" onclick="setDepth(3)">×3</button>
+          <button class="depth-btn" data-depth="4" onclick="setDepth(4)">×4</button>
+          <button class="depth-btn" data-depth="5" onclick="setDepth(5)">×5</button>
+          <button class="depth-btn" data-depth="6" onclick="setDepth(6)">×6</button>
+          <input type="number" id="customDepth" min="1" max="99" placeholder="任意"
+                 style="width:58px;border-radius:8px;border:1px solid #475569;background:#0f172a;color:#fff;text-align:center;font-weight:700;"
+                 onchange="setDepth(parseInt(this.value,10) || 1)">
+        </div>
+      </div>
+    </div>
+
+    <!-- 4. 記録 -->
+    <div class="card">
+      <div class="section-title"><span>記録・CSV出力</span></div>
+      <div class="row" style="margin-bottom:8px;">
+        <input type="text" id="itemMemo" class="text-input" placeholder="商品名・JANコード・棚番など（任意）">
+      </div>
+      <div class="row">
+        <button class="btn btn-success" onclick="exportCsv()">📥 CSVダウンロード</button>
+        <button class="btn btn-danger" onclick="clearAllPins()">すべて消去</button>
+      </div>
+    </div>
+
+    <!-- 5. 詳細設定（ふだんは閉じておく） -->
+    <div class="card">
+      <details class="adv" id="adv">
+        <summary>うまく数えられないとき（詳細設定）</summary>
+        <div class="row" style="margin:8px 0;">
+          <label class="total-sub" for="algoSel" style="min-width:82px;">数え方</label>
+          <select id="algoSel" class="sel" onchange="setAlgo(this.value)">
+            <option value="auto" selected>自動（おすすめ）</option>
+            <option value="luma">明るさの差で数える</option>
+            <option value="color">登録した色だけ数える</option>
+          </select>
+        </div>
+        <div class="slider-row">
+          <label>感度</label>
+          <input type="range" id="sensitivitySlider" min="10" max="95" value="55">
+          <span class="slider-val" id="sensitivityVal">55</span>
+        </div>
+        <div class="slider-row">
+          <label>最小サイズ</label>
+          <input type="range" id="minSizeSlider" min="4" max="50" value="12">
+          <span class="slider-val" id="minSizeVal">12</span>
+        </div>
+        <div class="row" style="margin-top:6px;">
+          <label class="total-sub" style="display:flex;gap:6px;align-items:center;">
+            <input type="checkbox" id="splitChk" checked> くっついた物を自動で分ける
+          </label>
+        </div>
+        <div class="tool-row">
+          <button class="btn btn-sm" type="button" id="pickBtnColor" onclick="togglePick()">💧 色を登録</button>
+          <button class="btn btn-sm" type="button" onclick="resetRoi()">枠リセット</button>
+          <button class="btn btn-sm btn-danger" type="button" onclick="clearAutoPins()">自動分クリア</button>
+        </div>
+        <div class="hint">
+          感度・最小サイズを動かすと自動で数え直します。手でタップした印（白枠）は消えません。<br>
+          範囲枠の外の印は薄く表示され、数量には入りません。
+        </div>
+      </details>
+    </div>
+  </main>
+
+  <!-- 画面内カメラ -->
+  <div id="cam" hidden role="dialog" aria-label="カメラ">
+    <div id="camBox">
+      <video id="camVideo" playsinline muted autoplay></video>
+      <div id="camGuide"></div>
+      <div id="camTip">点線の中に、同じ商品だけが入るように撮ってください</div>
+    </div>
+    <div id="camBar">
+      <button class="btn" type="button" style="flex:0 0 auto;" onclick="closeCamera()">やめる</button>
+      <button id="shutter" type="button" aria-label="撮影" onclick="takeShot()"></button>
+      <button class="btn" type="button" style="flex:0 0 auto;" onclick="flipCamera()">切替</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+  <script>
+    // =========================================================================
+    // 1. 共通データ構造: pins 配列（0〜1の正規化座標）
+    //    { id: 'p_001', x: 0.412, y: 0.338, label: 'red', source: 'local' | 'manual' | 'ai' }
+    // =========================================================================
+    let pins = [];
+    let historyStack = [];
+    let nextPinId = 1;
+
+    let sourceImage = null;
+    const displayCanvas = document.getElementById('mainCanvas');
+    const ctx = displayCanvas.getContext('2d');
+    let interactionMode = 'pin'; // 'pin' | 'roi' | 'pick'
+    let detectAlgo = 'auto';     // 'auto' | 'luma' | 'color'
+    let selectedColor = 'red';
+    let depthMultiplier = 1;
+    let lastStats = null;
+
+    const ROI_DEFAULT = { x: 0.02, y: 0.02, w: 0.96, h: 0.96 };
+    let roi = { ...ROI_DEFAULT };
+    let isDraggingRoi = false;
+    let roiStart = null;
+
+    // 3つの色の枠。自動モードでは写真から色を読み取って上書きする
+    const COLOR_KEYS = ['red', 'blue', 'yellow'];
+    const colorConfig = {
+      // mark = 印のふちの色（どんな商品の上でも見えるよう固定）、css = 商品の実際の色
+      red:    { name: '色A', css: '#ef4444', rgb: [220, 60, 60],  mark: '#ff2e93' },
+      blue:   { name: '色B', css: '#3b82f6', rgb: [59, 130, 246], mark: '#00d1ff' },
+      yellow: { name: '色C', css: '#f59e0b', rgb: [240, 180, 30], mark: '#9dff00' }
+    };
+
+    const cameraInput = document.getElementById('cameraInput');
+    const fileInput = document.getElementById('fileInput');
+    const sensitivitySlider = document.getElementById('sensitivitySlider');
+    const minSizeSlider = document.getElementById('minSizeSlider');
+
+    // スライダーを動かしたら、少し待って自動で数え直す
+    let rerunTimer = null;
+    function scheduleRerun() {
+      clearTimeout(rerunTimer);
+      rerunTimer = setTimeout(() => { if (sourceImage) runLocalDetect(true); }, 250);
+    }
+    sensitivitySlider.addEventListener('input', () => { document.getElementById('sensitivityVal').textContent = sensitivitySlider.value; scheduleRerun(); });
+    minSizeSlider.addEventListener('input', () => { document.getElementById('minSizeVal').textContent = minSizeSlider.value; scheduleRerun(); });
+    document.getElementById('splitChk').addEventListener('change', scheduleRerun);
+
+    cameraInput.addEventListener('change', handleFile);
+    fileInput.addEventListener('change', handleFile);
+    document.getElementById('pickBtn').addEventListener('click', () => fileInput.click());
+    document.getElementById('camBtn').addEventListener('click', openCamera);
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => el.classList.remove('show'), 2200);
+    }
+
+    function pushHistory() {
+      historyStack.push(JSON.parse(JSON.stringify(pins)));
+      if (historyStack.length > 30) historyStack.shift();
+    }
+
+    function undoPins() {
+      if (historyStack.length === 0) { showToast('これ以上戻せません'); return; }
+      pins = historyStack.pop();
+      render();
+      showToast('1つ前の状態に戻しました');
+    }
+
+    // =========================================================================
+    // 2. 写真の読み込み・カメラ
+    // =========================================================================
+    function handleFile(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => { loadImage(img, img.naturalWidth, img.naturalHeight); URL.revokeObjectURL(url); };
+      img.onerror = () => showToast('この写真は読み込めませんでした');
+      img.src = url;
+      e.target.value = '';
+    }
+
+    function loadImage(src, iw, ih) {
+      const maxSide = 1024;
+      const scale = Math.min(1, maxSide / Math.max(iw, ih));
+      const c = document.createElement('canvas');
+      c.width = Math.round(iw * scale);
+      c.height = Math.round(ih * scale);
+      c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+      sourceImage = c;
+      displayCanvas.width = c.width;
+      displayCanvas.height = c.height;
+      document.getElementById('placeholderText').style.display = 'none';
+      pins = [];
+      historyStack = [];
+      roi = { ...ROI_DEFAULT };
+      targets = [];
+      renderTargets();
+      COLOR_KEYS.forEach((k, i) => colorConfig[k].name = ['色A', '色B', '色C'][i]);
+      setInteractionMode('pin');
+      requestAnimationFrame(resetView);
+      runLocalDetect(true); // 読み込んだらすぐ自動で数える
+    }
+
+    // 画面内カメラ → 使えない環境ではスマホのカメラアプリ → それも無理なら写真選択
+    let camStream = null;
+    let camFacing = 'environment';
+    async function openCamera() {
+      try {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('no-media');
+        camStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: camFacing }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+          audio: false
+        });
+        const v = document.getElementById('camVideo');
+        v.srcObject = camStream;
+        document.getElementById('cam').hidden = false;
+        await v.play().catch(() => {});
+      } catch (err) {
+        closeCamera();
+        if (err && err.name === 'NotAllowedError') {
+          showToast('カメラが許可されていません。ブラウザの設定で許可してください');
+        }
+        cameraInput.click(); // スマホのカメラアプリ（または写真選択）を開く
+      }
+    }
+    function closeCamera() {
+      if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
+      document.getElementById('cam').hidden = true;
+    }
+    async function flipCamera() {
+      camFacing = camFacing === 'environment' ? 'user' : 'environment';
+      closeCamera();
+      await openCamera();
+    }
+    function takeShot() {
+      const v = document.getElementById('camVideo');
+      if (!v.videoWidth) { showToast('カメラの準備中です。もう一度押してください'); return; }
+      const c = document.createElement('canvas');
+      c.width = v.videoWidth;
+      c.height = v.videoHeight;
+      c.getContext('2d').drawImage(v, 0, 0);
+      closeCamera();
+      loadImage(c, c.width, c.height);
+    }
+
+    // =========================================================================
+    // 3. 操作モード
+    // =========================================================================
+    function setInteractionMode(mode) {
+      interactionMode = mode;
+      document.getElementById('roiBtn').classList.toggle('on', mode === 'roi');
+      document.getElementById('pickBtnColor').classList.toggle('on', mode === 'pick');
+      document.getElementById('targetBtn').classList.toggle('on', mode === 'target');
+      const hint = document.getElementById('modeHint');
+      if (mode === 'pin') hint.textContent = '何もない所をタップで印を追加、印をタップで削除します。2本指で拡大・縮小できます。';
+      else if (mode === 'target') hint.textContent = '数えたい物を1つタップしてください。同じ色の物だけを数えます（3種類まで）。終わったら、もう一度ボタンを押します。';
+      else if (mode === 'roi') hint.textContent = '数えたい範囲を指でなぞって囲んでください。囲むと自動で数え直します。';
+      else hint.textContent = '選んでいる色（色A/B/C）にしたい目印をタップしてください。';
+      render();
+    }
+    function toggleRoi() { setInteractionMode(interactionMode === 'roi' ? 'pin' : 'roi'); }
+    function togglePick() { setInteractionMode(interactionMode === 'pick' ? 'pin' : 'pick'); }
+
+    function setAlgo(algo) {
+      detectAlgo = algo;
+      document.getElementById('algoSel').value = algo;
+      scheduleRerun();
+    }
+
+    function selectColor(colorKey) {
+      selectedColor = colorKey;
+      COLOR_KEYS.forEach(k => document.getElementById('pill-' + k).classList.toggle('active', k === colorKey));
+    }
+
+    function setDepth(n) {
+      const val = Math.max(1, Math.min(99, n || 1));
+      depthMultiplier = val;
+      document.getElementById('depthLabel').textContent = '現在: ×' + val;
+      document.querySelectorAll('.depth-btn').forEach(btn => {
+        btn.classList.toggle('active', parseInt(btn.dataset.depth, 10) === val);
+      });
+      if (val <= 6) document.getElementById('customDepth').value = '';
+      updateSummary();
+    }
+
+    function resetRoi() {
+      roi = { ...ROI_DEFAULT };
+      render();
+      showToast('範囲枠をリセットしました');
+      if (sourceImage) runLocalDetect(true);
+    }
+
+    function isInRoi(p) {
+      return p.x >= roi.x && p.x <= roi.x + roi.w && p.y >= roi.y && p.y <= roi.y + roi.h;
+    }
+    function pinsInRoi() { return pins.filter(isInRoi); }
+
+    function getNormalizedPoint(ev) {
+      const rect = displayCanvas.getBoundingClientRect();
+      return {
+        x: Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width)),
+        y: Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height))
+      };
+    }
+
+    // =========================================================================
+    // 3b. 指の操作：タップ／1本指で移動（拡大中）／2本指でピンチ拡大・縮小
+    // =========================================================================
+    const wrapEl = document.getElementById('canvasWrap');
+    let view = { s: 1, tx: 0, ty: 0 };
+    const MAX_ZOOM = 6;
+    const pointers = new Map();
+    let gesture = { type: 'none' };
+    let roiBefore = null;
+
+    function applyView() {
+      const cw = displayCanvas.clientWidth, ch = displayCanvas.clientHeight;
+      view.s = Math.max(1, Math.min(MAX_ZOOM, view.s));
+      view.tx = Math.min(0, Math.max(cw * (1 - view.s), view.tx));
+      view.ty = Math.min(0, Math.max(ch * (1 - view.s), view.ty));
+      displayCanvas.style.transform = `translate(${view.tx}px, ${view.ty}px) scale(${view.s})`;
+      const badge = document.getElementById('zoomBadge');
+      badge.hidden = view.s <= 1.01;
+      badge.textContent = '×' + view.s.toFixed(1);
+    }
+    function resetView() { view = { s: 1, tx: 0, ty: 0 }; applyView(); }
+    // 画面上の点 → キャンバス本来の位置（拡大前）からの距離
+    function layoutPoint(clientX, clientY) {
+      const r = wrapEl.getBoundingClientRect();
+      return { x: clientX - r.left - displayCanvas.offsetLeft, y: clientY - r.top - displayCanvas.offsetTop };
+    }
+    function zoomAt(clientX, clientY, newScale) {
+      const p = layoutPoint(clientX, clientY);
+      const cx = (p.x - view.tx) / view.s, cy = (p.y - view.ty) / view.s;
+      view.s = Math.max(1, Math.min(MAX_ZOOM, newScale));
+      view.tx = p.x - cx * view.s;
+      view.ty = p.y - cy * view.s;
+      applyView();
+    }
+
+    wrapEl.addEventListener('pointerdown', ev => {
+      if (!sourceImage) return;
+      ev.preventDefault();
+      try { wrapEl.setPointerCapture(ev.pointerId); } catch (e) {}
+      pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+
+      if (pointers.size === 2) {
+        // 2本目の指 → ピンチ開始（範囲を囲んでいる途中なら取り消す）
+        if (gesture.type === 'roi' && roiBefore) { roi = roiBefore; isDraggingRoi = false; render(); }
+        const [a, b] = [...pointers.values()];
+        const mid = layoutPoint((a.x + b.x) / 2, (a.y + b.y) / 2);
+        gesture = {
+          type: 'pinch', d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, s0: view.s,
+          cx: (mid.x - view.tx) / view.s, cy: (mid.y - view.ty) / view.s
+        };
+        return;
+      }
+      if (pointers.size > 2) return;
+
+      if (interactionMode === 'roi') {
+        const pt = getNormalizedPoint(ev);
+        roiBefore = { ...roi };
+        isDraggingRoi = true;
+        roiStart = pt;
+        roi = { x: pt.x, y: pt.y, w: 0, h: 0 };
+        gesture = { type: 'roi' };
+        render();
+        return;
+      }
+      gesture = { type: 'tap', x0: ev.clientX, y0: ev.clientY, tx0: view.tx, ty0: view.ty };
+    });
+
+    wrapEl.addEventListener('pointermove', ev => {
+      if (!pointers.has(ev.pointerId)) return;
+      ev.preventDefault();
+      pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+
+      if (gesture.type === 'pinch' && pointers.size >= 2) {
+        const [a, b] = [...pointers.values()];
+        const d = Math.hypot(a.x - b.x, a.y - b.y);
+        const mid = layoutPoint((a.x + b.x) / 2, (a.y + b.y) / 2);
+        view.s = Math.max(1, Math.min(MAX_ZOOM, gesture.s0 * d / gesture.d0));
+        view.tx = mid.x - gesture.cx * view.s;
+        view.ty = mid.y - gesture.cy * view.s;
+        applyView();
+        return;
+      }
+      if (gesture.type === 'roi') {
+        const pt = getNormalizedPoint(ev);
+        roi = { x: Math.min(roiStart.x, pt.x), y: Math.min(roiStart.y, pt.y), w: Math.abs(pt.x - roiStart.x), h: Math.abs(pt.y - roiStart.y) };
+        render();
+        return;
+      }
+      if (gesture.type === 'tap' || gesture.type === 'pan') {
+        const dx = ev.clientX - gesture.x0, dy = ev.clientY - gesture.y0;
+        if (gesture.type === 'tap' && Math.hypot(dx, dy) > 8) gesture.type = view.s > 1.01 ? 'pan' : 'moved';
+        if (gesture.type === 'pan') { view.tx = gesture.tx0 + dx; view.ty = gesture.ty0 + dy; applyView(); }
+      }
+    });
+
+    function endPointer(ev, cancelled) {
+      if (!pointers.has(ev.pointerId)) return;
+      pointers.delete(ev.pointerId);
+
+      if (gesture.type === 'roi') {
+        isDraggingRoi = false;
+        if (cancelled) { roi = roiBefore || { ...ROI_DEFAULT }; render(); gesture = { type: 'none' }; return; }
+        if (roi.w < 0.04 || roi.h < 0.04) { roi = { ...ROI_DEFAULT }; showToast('枠が小さすぎるためリセットしました'); }
+        gesture = { type: 'none' };
+        setInteractionMode('pin');
+        runLocalDetect(true);
+        return;
+      }
+      if (gesture.type === 'tap' && !cancelled) {
+        handleTap(getNormalizedPoint(ev));
+      }
+      // ピンチの指が1本残っていても、全部離すまで次の操作は始めない
+      gesture = pointers.size > 0 ? { type: 'wait' } : { type: 'none' };
+    }
+    wrapEl.addEventListener('pointerup', ev => endPointer(ev, false));
+    wrapEl.addEventListener('pointercancel', ev => endPointer(ev, true));
+
+    // パソコン用：ホイールで拡大・縮小
+    wrapEl.addEventListener('wheel', ev => {
+      if (!sourceImage) return;
+      ev.preventDefault();
+      zoomAt(ev.clientX, ev.clientY, view.s * (ev.deltaY < 0 ? 1.15 : 1 / 1.15));
+    }, { passive: false });
+    window.addEventListener('resize', applyView);
+
+    function handleTap(pt) {
+      if (pt.x <= 0 || pt.x >= 1 || pt.y <= 0 || pt.y >= 1) return; // 写真の外
+      if (interactionMode === 'pick') { pickColorAt(pt.x, pt.y); return; }
+      if (interactionMode === 'target') { addTargetAt(pt.x, pt.y); return; }
+      const hitIdx = findNearestPinIndex(pt.x, pt.y);
+      pushHistory();
+      if (hitIdx >= 0) pins.splice(hitIdx, 1);
+      else pins.push({ id: 'p_' + String(nextPinId++).padStart(3, '0'), x: pt.x, y: pt.y, label: selectedColor, source: 'manual' });
+      render();
+    }
+
+    // =========================================================================
+    // 3c. 数える物の指定（見本タップ・最大3種類）
+    // =========================================================================
+    let targets = []; // { key, rgb }
+    function toggleTarget() { setInteractionMode(interactionMode === 'target' ? 'pin' : 'target'); }
+
+    function sampleColor(nx, ny) {
+      const c = sourceImage.getContext('2d');
+      const r = Math.max(2, Math.round(Math.min(sourceImage.width, sourceImage.height) * 0.006));
+      const px = Math.min(sourceImage.width - r - 1, Math.max(r, Math.round(nx * sourceImage.width)));
+      const py = Math.min(sourceImage.height - r - 1, Math.max(r, Math.round(ny * sourceImage.height)));
+      const d = c.getImageData(px - r, py - r, r * 2 + 1, r * 2 + 1).data;
+      let R = 0, G = 0, B = 0, n = 0;
+      for (let i = 0; i < d.length; i += 4) { R += d[i]; G += d[i + 1]; B += d[i + 2]; n++; }
+      return [R / n, G / n, B / n].map(Math.round);
+    }
+
+    function addTargetAt(nx, ny) {
+      const rgb = sampleColor(nx, ny);
+      // 似た色の指定がすでにあれば、新しく足さない
+      const same = targets.find(t => Math.hypot(t.rgb[0] - rgb[0], t.rgb[1] - rgb[1], t.rgb[2] - rgb[2]) < 30);
+      if (same) { showToast(`${colorConfig[same.key].name}と同じ色なので、そのまま数えます`); return; }
+      if (targets.length >= 3) { showToast('指定は3種類までです。いらない指定を×で外してください'); return; }
+      const key = COLOR_KEYS.find(k => !targets.some(t => t.key === k));
+      targets.push({ key, rgb });
+      colorConfig[key].rgb = rgb;
+      colorConfig[key].css = `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+      colorConfig[key].name = '対象' + (COLOR_KEYS.indexOf(key) + 1);
+      updatePillColors();
+      renderTargets();
+      selectColor(key);
+      showToast(`${colorConfig[key].name}を指定しました。続けて別の物もタップできます`);
+      runLocalDetect(true);
+    }
+
+    function removeTarget(key) {
+      targets = targets.filter(t => t.key !== key);
+      renderTargets();
+      if (targets.length === 0) { COLOR_KEYS.forEach((k, i) => colorConfig[k].name = ['色A', '色B', '色C'][i]); updatePillColors(); }
+      if (sourceImage) runLocalDetect(true);
+    }
+    function clearTargets() { targets = []; removeTarget(null); }
+
+    function renderTargets() {
+      const row = document.getElementById('targetRow');
+      row.hidden = targets.length === 0;
+      row.innerHTML = '<span class="total-sub">数える物：</span>' + targets.map(t => {
+        const c = colorConfig[t.key];
+        return `<span class="target-chip"><span class="dot" style="background:${c.css};box-shadow:0 0 0 3px ${c.mark}"></span>${c.name}<button type="button" aria-label="${c.name}の指定を外す" onclick="removeTarget('${t.key}')">×</button></span>`;
+      }).join('') + '<button class="btn btn-sm" type="button" style="flex:0 0 auto" onclick="clearTargets()">指定を全部解除</button>';
+    }
+
+    // 印の大きさに合わせて、タップで当たる範囲を決める
+    function findNearestPinIndex(nx, ny) {
+      const w = displayCanvas.width, h = displayCanvas.height;
+      const hit = Math.max(pinRadiusPx() * 1.3, 16);
+      let bestIdx = -1, bestD = hit;
+      pins.forEach((p, idx) => {
+        const d = Math.hypot((p.x - nx) * w, (p.y - ny) * h);
+        if (d < bestD) { bestD = d; bestIdx = idx; }
+      });
+      return bestIdx;
+    }
+
+    function pickColorAt(nx, ny) {
+      const octx = sourceImage.getContext('2d');
+      const px = Math.min(sourceImage.width - 3, Math.max(2, Math.round(nx * sourceImage.width)));
+      const py = Math.min(sourceImage.height - 3, Math.max(2, Math.round(ny * sourceImage.height)));
+      const data = octx.getImageData(px - 2, py - 2, 5, 5).data;
+      let r = 0, g = 0, b = 0, cnt = 0;
+      for (let i = 0; i < data.length; i += 4) { r += data[i]; g += data[i + 1]; b += data[i + 2]; cnt++; }
+      r = Math.round(r / cnt); g = Math.round(g / cnt); b = Math.round(b / cnt);
+      colorConfig[selectedColor].rgb = [r, g, b];
+      colorConfig[selectedColor].css = `rgb(${r},${g},${b})`;
+      updatePillColors();
+      showToast(`${colorConfig[selectedColor].name}の色を登録しました`);
+      detectAlgo = 'color';
+      document.getElementById('algoSel').value = 'color';
+      setInteractionMode('pin');
+      runLocalDetect(true);
+    }
+
+    function updatePillColors() {
+      COLOR_KEYS.forEach(k => {
+        document.getElementById('dot-' + k).style.background = colorConfig[k].css;
+        document.getElementById('dot-' + k).style.boxShadow = `0 0 0 3px ${colorConfig[k].mark}`;
+        document.getElementById('name-' + k).textContent = colorConfig[k].name;
+      });
+    }
+
+    // =========================================================================
+    // 4. 自動解析（完全オフライン・範囲枠内のみ・手で付けた印は残す）
+    // =========================================================================
+    function getAnalysisImage() {
+      const w = sourceImage.width, h = sourceImage.height;
+      const scale = Math.min(1, 400 / Math.max(w, h));
+      const sw = Math.max(16, Math.round(w * scale));
+      const sh = Math.max(16, Math.round(h * scale));
+      const off = document.createElement('canvas');
+      off.width = sw; off.height = sh;
+      const octx = off.getContext('2d');
+      octx.drawImage(sourceImage, 0, 0, sw, sh);
+      const data = octx.getImageData(0, 0, sw, sh).data;
+      const rx0 = Math.max(0, Math.floor(roi.x * sw));
+      const ry0 = Math.max(0, Math.floor(roi.y * sh));
+      const rx1 = Math.min(sw - 1, Math.ceil((roi.x + roi.w) * sw));
+      const ry1 = Math.min(sh - 1, Math.ceil((roi.y + roi.h) * sh));
+      return { data, sw, sh, rx0, ry0, rx1, ry1 };
+    }
+
+    // 判別分析法（大津の方法）で、物と背景を分けるしきい値を自動で決める
+    function otsu(values, bins) {
+      const hist = new Float64Array(bins);
+      let max = 0;
+      for (let i = 0; i < values.length; i++) if (values[i] > max) max = values[i];
+      if (max <= 0) return 0;
+      for (let i = 0; i < values.length; i++) hist[Math.min(bins - 1, Math.floor(values[i] / max * (bins - 1)))]++;
+      const total = values.length;
+      let sumAll = 0;
+      for (let i = 0; i < bins; i++) sumAll += i * hist[i];
+      let wB = 0, sumB = 0, best = 0, bestT = 0;
+      for (let t = 0; t < bins; t++) {
+        wB += hist[t]; if (wB === 0) continue;
+        const wF = total - wB; if (wF === 0) break;
+        sumB += t * hist[t];
+        const mB = sumB / wB, mF = (sumAll - sumB) / wF;
+        const between = wB * wF * (mB - mF) * (mB - mF);
+        if (between > best) { best = between; bestT = t; }
+      }
+      return (bestT + 0.5) / (bins - 1) * max;
+    }
+
+    function buildMask(A) {
+      const { data, sw, sh, rx0, ry0, rx1, ry1 } = A;
+      const mask = new Uint8Array(sw * sh);
+      const sens = parseInt(sensitivitySlider.value, 10);
+      let info = {};
+
+      if (detectAlgo === 'color') {
+        const t = colorConfig[selectedColor].rgb;
+        const th = Math.max(25, 130 - sens);
+        for (let y = ry0; y <= ry1; y++) for (let x = rx0; x <= rx1; x++) {
+          const i = (y * sw + x) * 4;
+          if (Math.hypot(data[i] - t[0], data[i + 1] - t[1], data[i + 2] - t[2]) < th) mask[y * sw + x] = 1;
+        }
+        return { mask, info };
+      }
+
+      // 背景の色 = 範囲枠のふち（外周の帯）の色の中央値
+      const band = Math.max(2, Math.round(Math.min(rx1 - rx0, ry1 - ry0) * 0.04));
+      const rs = [], gs = [], bs = [];
+      for (let y = ry0; y <= ry1; y++) for (let x = rx0; x <= rx1; x++) {
+        if (x - rx0 >= band && rx1 - x >= band && y - ry0 >= band && ry1 - y >= band) continue;
+        const i = (y * sw + x) * 4;
+        rs.push(data[i]); gs.push(data[i + 1]); bs.push(data[i + 2]);
+      }
+      const med = a => { a.sort((p, q) => p - q); return a[a.length >> 1] || 0; };
+      const bg = [med(rs), med(gs), med(bs)];
+
+      const n = (rx1 - rx0 + 1) * (ry1 - ry0 + 1);
+      const dist = new Float32Array(n);
+      let k = 0;
+      for (let y = ry0; y <= ry1; y++) for (let x = rx0; x <= rx1; x++) {
+        const i = (y * sw + x) * 4;
+        const dr = data[i] - bg[0], dg = data[i + 1] - bg[1], db = data[i + 2] - bg[2];
+        if (detectAlgo === 'luma') dist[k++] = Math.abs(0.299 * dr + 0.587 * dg + 0.114 * db);
+        else dist[k++] = Math.sqrt(dr * dr + dg * dg + db * db);
+      }
+      // 感度55で係数1.0。上げるほど薄い物まで拾う
+      const factor = 1.55 - sens / 100;
+      const th = Math.max(14, otsu(dist, 128) * factor);
+      k = 0;
+      for (let y = ry0; y <= ry1; y++) for (let x = rx0; x <= rx1; x++) {
+        if (dist[k++] > th) mask[y * sw + x] = 1;
+      }
+      info = { bg, th: Math.round(th) };
+      return { mask, info };
+    }
+
+    // ノイズ取り（縮めてから広げる）
+    function openMask(mask, A) {
+      const { sw, sh, rx0, ry0, rx1, ry1 } = A;
+      const er = new Uint8Array(sw * sh), out = new Uint8Array(sw * sh);
+      for (let y = ry0 + 1; y < ry1; y++) for (let x = rx0 + 1; x < rx1; x++) {
+        const i = y * sw + x;
+        if (mask[i] && mask[i - 1] && mask[i + 1] && mask[i - sw] && mask[i + sw]) er[i] = 1;
+      }
+      for (let y = ry0 + 1; y < ry1; y++) for (let x = rx0 + 1; x < rx1; x++) {
+        const i = y * sw + x;
+        if (er[i] || er[i - 1] || er[i + 1] || er[i - sw] || er[i + sw]) out[i] = 1;
+      }
+      return out;
+    }
+
+    function components(mask, A) {
+      const { data, sw, sh, rx0, ry0, rx1, ry1 } = A;
+      const visited = new Uint8Array(sw * sh);
+      const queue = new Int32Array(sw * sh);
+      const comps = [];
+      for (let y = ry0; y <= ry1; y++) for (let x = rx0; x <= rx1; x++) {
+        const start = y * sw + x;
+        if (!mask[start] || visited[start]) continue;
+        let head = 0, tail = 0;
+        queue[tail++] = start; visited[start] = 1;
+        const px = [];
+        let sr = 0, sg = 0, sb = 0;
+        while (head < tail) {
+          const cur = queue[head++];
+          px.push(cur);
+          const pi = cur * 4;
+          sr += data[pi]; sg += data[pi + 1]; sb += data[pi + 2];
+          const cx = cur % sw, cy = (cur / sw) | 0;
+          if (cx > rx0 && mask[cur - 1] && !visited[cur - 1]) { visited[cur - 1] = 1; queue[tail++] = cur - 1; }
+          if (cx < rx1 && mask[cur + 1] && !visited[cur + 1]) { visited[cur + 1] = 1; queue[tail++] = cur + 1; }
+          if (cy > ry0 && mask[cur - sw] && !visited[cur - sw]) { visited[cur - sw] = 1; queue[tail++] = cur - sw; }
+          if (cy < ry1 && mask[cur + sw] && !visited[cur + sw]) { visited[cur + sw] = 1; queue[tail++] = cur + sw; }
+        }
+        const a = px.length;
+        comps.push({ px, area: a, rgb: [sr / a, sg / a, sb / a] });
+      }
+      return comps;
+    }
+
+    // くっついた塊を、面積から求めた個数に分ける（座標のk-means）
+    function splitBlob(px, n, sw) {
+      const xs = new Float32Array(px.length), ys = new Float32Array(px.length);
+      let mx = 0, my = 0;
+      for (let i = 0; i < px.length; i++) { xs[i] = px[i] % sw; ys[i] = (px[i] / sw) | 0; mx += xs[i]; my += ys[i]; }
+      mx /= px.length; my /= px.length;
+      // 一番長い向きに沿って初期位置を並べる
+      let cxx = 0, cyy = 0, cxy = 0;
+      for (let i = 0; i < px.length; i++) { const dx = xs[i] - mx, dy = ys[i] - my; cxx += dx * dx; cyy += dy * dy; cxy += dx * dy; }
+      const ang = 0.5 * Math.atan2(2 * cxy, cxx - cyy);
+      const ux = Math.cos(ang), uy = Math.sin(ang);
+      const proj = Array.from(px.keys()).sort((a, b) => ((xs[a] - mx) * ux + (ys[a] - my) * uy) - ((xs[b] - mx) * ux + (ys[b] - my) * uy));
+      let cx = [], cy = [];
+      for (let k = 0; k < n; k++) { const idx = proj[Math.floor((k + 0.5) / n * proj.length)]; cx.push(xs[idx]); cy.push(ys[idx]); }
+      const asg = new Int32Array(px.length);
+      for (let it = 0; it < 10; it++) {
+        for (let i = 0; i < px.length; i++) {
+          let best = 0, bd = Infinity;
+          for (let k = 0; k < n; k++) { const d = (xs[i] - cx[k]) ** 2 + (ys[i] - cy[k]) ** 2; if (d < bd) { bd = d; best = k; } }
+          asg[i] = best;
+        }
+        const nx = new Float64Array(n), ny = new Float64Array(n), nc = new Float64Array(n);
+        for (let i = 0; i < px.length; i++) { nx[asg[i]] += xs[i]; ny[asg[i]] += ys[i]; nc[asg[i]]++; }
+        for (let k = 0; k < n; k++) if (nc[k]) { cx[k] = nx[k] / nc[k]; cy[k] = ny[k] / nc[k]; }
+      }
+      return cx.map((x, k) => ({ x, y: cy[k] }));
+    }
+
+    function detectLocal() {
+      const A = getAnalysisImage();
+      const { sw, sh, rx0, ry0, rx1, ry1 } = A;
+      const roiArea = (rx1 - rx0 + 1) * (ry1 - ry0 + 1);
+      const saveAlgo = detectAlgo;
+      if (targets.length) detectAlgo = 'auto'; // 指定があるときは「背景と違う所」×「指定の色」で探す
+      const { mask, info } = buildMask(A);
+      detectAlgo = saveAlgo;
+
+      if (targets.length) {
+        const all = [];
+        let splitTotal = 0, medSum = 0;
+        const sens = parseInt(sensitivitySlider.value, 10);
+        const tol = Math.max(18, 45 + (sens - 55) * 0.8);
+        targets.forEach(t => {
+          let m = new Uint8Array(sw * sh), mOnly = new Uint8Array(sw * sh), fgHits = 0;
+          for (let y = ry0; y <= ry1; y++) for (let x = rx0; x <= rx1; x++) {
+            const idx = y * sw + x, i = idx * 4;
+            if (Math.hypot(A.data[i] - t.rgb[0], A.data[i + 1] - t.rgb[1], A.data[i + 2] - t.rgb[2]) < tol) {
+              mOnly[idx] = 1;
+              if (mask[idx]) { m[idx] = 1; fgHits++; }
+            }
+          }
+          // 背景とほぼ同じ色の物を指定したときは、色だけで探す
+          if (fgHits < 20) m = mOnly;
+          const r = findObjects(openMask(m, A), A, roiArea);
+          splitTotal += r.splitCount; medSum += r.median;
+          r.found.forEach(f => all.push({ ...f, label: t.key }));
+        });
+        lastStats = { median: medSum / targets.length, splitCount: splitTotal, bg: info.bg, targeted: true };
+        return all.map(f => ({
+          id: 'p_' + String(nextPinId++).padStart(3, '0'),
+          x: (f.x + 0.5) / sw, y: (f.y + 0.5) / sh, label: f.label, source: 'local'
+        }));
+      }
+
+      const clean = openMask(mask, A);
+      const r = findObjects(clean, A, roiArea);
+      const found = r.found;
+
+      let labels;
+      if (detectAlgo === 'color') labels = found.map(() => selectedColor);
+      else if (detectAlgo === 'auto') labels = autoColorGroups(found.map(f => f.rgb));
+      else labels = found.map(f => classifyColor(f.rgb));
+
+      lastStats = { median: r.median, splitCount: r.splitCount, bg: info.bg };
+      return found.map((f, i) => ({
+        id: 'p_' + String(nextPinId++).padStart(3, '0'),
+        x: (f.x + 0.5) / sw,
+        y: (f.y + 0.5) / sh,
+        label: labels[i],
+        source: 'local'
+      }));
+    }
+
+    // マスクから物を見つけ、大きさをそろえ、くっついた物を分ける
+    function findObjects(clean, A, roiArea) {
+      const { sw } = A;
+      let comps = components(clean, A).filter(c => c.area <= roiArea * 0.45);
+
+      // 最小サイズ：スライダーは「下限」。基本は写真の中の大きさから自動で決める
+      const minSize = parseInt(minSizeSlider.value, 10);
+      const floor = Math.max(4, Math.round((minSize * minSize) / 14));
+      comps = comps.filter(c => c.area >= floor);
+      const areas = comps.map(c => c.area).sort((a, b) => a - b);
+      const median = areas.length ? areas[areas.length >> 1] : 0;
+      comps = comps.filter(c => c.area >= median * 0.35);
+
+      const doSplit = document.getElementById('splitChk').checked;
+      const found = [];
+      let splitCount = 0;
+      comps.forEach(c => {
+        let n = 1;
+        if (doSplit && median > 0 && c.area > median * 1.6) n = Math.min(40, Math.round(c.area / median));
+        if (n > 1) {
+          splitCount++;
+          splitBlob(c.px, n, sw).forEach(p => found.push({ x: p.x, y: p.y, rgb: c.rgb }));
+        } else {
+          let sx = 0, sy = 0;
+          c.px.forEach(i => { sx += i % sw; sy += (i / sw) | 0; });
+          found.push({ x: sx / c.area, y: sy / c.area, rgb: c.rgb });
+        }
+      });
+      return { found, median, splitCount };
+    }
+
+    function classifyColor(rgb) {
+      let bestKey = selectedColor, bestDist = Infinity;
+      for (const k of COLOR_KEYS) {
+        const c = colorConfig[k].rgb;
+        const d = Math.hypot(rgb[0] - c[0], rgb[1] - c[1], rgb[2] - c[2]);
+        if (d < bestDist) { bestDist = d; bestKey = k; }
+      }
+      return bestKey;
+    }
+
+    // 印の色を1〜3グループに自動で分け、多い順に色A・B・Cにする
+    function autoColorGroups(colors) {
+      if (colors.length === 0) return [];
+      const kmeans = k => {
+        const cs = [colors[0].slice()];
+        while (cs.length < k) {
+          let far = 0, fd = -1;
+          colors.forEach((c, i) => {
+            const d = Math.min(...cs.map(m => Math.hypot(c[0] - m[0], c[1] - m[1], c[2] - m[2])));
+            if (d > fd) { fd = d; far = i; }
+          });
+          cs.push(colors[far].slice());
+        }
+        const asg = new Array(colors.length).fill(0);
+        for (let it = 0; it < 12; it++) {
+          colors.forEach((c, i) => {
+            let b = 0, bd = Infinity;
+            cs.forEach((m, j) => { const d = Math.hypot(c[0] - m[0], c[1] - m[1], c[2] - m[2]); if (d < bd) { bd = d; b = j; } });
+            asg[i] = b;
+          });
+          cs.forEach((m, j) => {
+            const mem = colors.filter((_, i) => asg[i] === j);
+            if (mem.length) for (let d = 0; d < 3; d++) m[d] = mem.reduce((s, c) => s + c[d], 0) / mem.length;
+          });
+        }
+        return { cs, asg };
+      };
+      const separated = r => {
+        for (let a = 0; a < r.cs.length; a++) for (let b = a + 1; b < r.cs.length; b++) {
+          const m1 = r.cs[a], m2 = r.cs[b];
+          if (Math.hypot(m1[0] - m2[0], m1[1] - m2[1], m1[2] - m2[2]) < 60) return false;
+        }
+        for (let j = 0; j < r.cs.length; j++) if (!r.asg.includes(j)) return false;
+        return true;
+      };
+      let res = kmeans(1);
+      for (const k of [2, 3]) {
+        if (colors.length < k) break;
+        const r = kmeans(k);
+        if (separated(r)) res = r; else break;
+      }
+      const order = res.cs.map((_, j) => j).sort((a, b) => res.asg.filter(x => x === b).length - res.asg.filter(x => x === a).length);
+      const names = ['色A', '色B', '色C'];
+      order.forEach((j, rank) => {
+        const key = COLOR_KEYS[rank];
+        const m = res.cs[j].map(v => Math.round(v));
+        colorConfig[key].rgb = m;
+        colorConfig[key].css = `rgb(${m[0]},${m[1]},${m[2]})`;
+        colorConfig[key].name = names[rank];
+      });
+      updatePillColors();
+      return res.asg.map(j => COLOR_KEYS[order.indexOf(j)]);
+    }
+
+    function runLocalDetect(quiet) {
+      if (!sourceImage) { showToast('先に写真を読み込んでください'); return; }
+      pushHistory();
+      const manualPins = pins.filter(p => p.source === 'manual');
+      const detected = detectLocal();
+      pins = manualPins.concat(detected);
+      render();
+      updateResultLine(detected.length, manualPins.length);
+      if (!quiet) showToast(`${detected.length}個を自動で見つけました`);
+    }
+
+    function updateResultLine(nAuto, nManual) {
+      const el = document.getElementById('resultLine');
+      const s = lastStats || {};
+      let txt = (s.targeted ? '指定した物を' : '自動で') + `${nAuto}個見つけました。`;
+      if (nManual) txt += `（手で付けた印${nManual}個はそのまま）`;
+      let warn = false;
+      if (nAuto === 0) { txt = s.targeted ? '指定した物が見つかりません。「詳細設定」の感度を上げるか、別の場所をタップして指定し直してください。' : '見つけられませんでした。背景と違う色の台の上で、真上から撮り直してください。'; warn = true; }
+      else if (s.splitCount > 0) { txt += ` くっついていた${s.splitCount}か所を分けたので、そこだけ確認してください。`; warn = true; }
+      else txt += ' 違う所だけタップで直してください。';
+      el.textContent = txt;
+      el.classList.toggle('warn', warn);
+    }
+
+    function clearAutoPins() {
+      pushHistory();
+      pins = pins.filter(p => p.source === 'manual');
+      render();
+      showToast('自動で付けた印を消しました');
+    }
+
+    function clearAllPins() {
+      if (pins.length === 0) return;
+      pushHistory();
+      pins = [];
+      render();
+      showToast('すべての印を消去しました');
+    }
+
+    // =========================================================================
+    // 5. 描画と集計（pins配列だけを参照）
+    // =========================================================================
+    function pinRadiusPx() {
+      const w = displayCanvas.width, h = displayCanvas.height;
+      // 写真の中の物の大きさに合わせて印の大きさを決める
+      if (lastStats && lastStats.median > 0) {
+        const a = Math.min(1, 400 / Math.max(w, h)); // 解析用に縮めた倍率
+        const objR = Math.sqrt(lastStats.median / Math.PI) / a; // 物の半径（表示の画素）
+        return Math.max(7, Math.min(18, objR * 0.55));
+      }
+      return Math.max(10, Math.min(18, Math.round(Math.min(w, h) * 0.028)));
+    }
+
+    function render() {
+      if (!sourceImage) return;
+      const w = displayCanvas.width, h = displayCanvas.height;
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(sourceImage, 0, 0, w, h);
+
+      const rx = roi.x * w, ry = roi.y * h, rw = roi.w * w, rh = roi.h * h;
+      ctx.save();
+      ctx.fillStyle = 'rgba(2, 6, 23, 0.45)';
+      ctx.fillRect(0, 0, w, ry);
+      ctx.fillRect(0, ry + rh, w, h - (ry + rh));
+      ctx.fillRect(0, ry, rx, rh);
+      ctx.fillRect(rx + rw, ry, w - (rx + rw), rh);
+      ctx.strokeStyle = interactionMode === 'roi' ? '#facc15' : '#38bdf8';
+      ctx.lineWidth = interactionMode === 'roi' ? 3 : 2;
+      ctx.setLineDash([8, 5]);
+      ctx.strokeRect(rx, ry, rw, rh);
+      ctx.restore();
+
+      const radius = pinRadiusPx();
+      ctx.font = `bold ${Math.round(radius * 0.95)}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      let num = 0;
+      pins.forEach(p => {
+        const px = p.x * w, py = p.y * h;
+        const cfg = colorConfig[p.label] || colorConfig.red;
+        const inside = isInRoi(p);
+        if (inside) num++;
+        ctx.save();
+        ctx.globalAlpha = inside ? 1 : 0.3;
+        ctx.beginPath();
+        ctx.arc(px, py, radius, 0, Math.PI * 2);
+        ctx.fillStyle = cfg.mark;
+        ctx.fill();
+        // 外側：黒い縁（手で付けた印は白い太縁）
+        ctx.lineWidth = p.source === 'manual' ? 4 : 2;
+        ctx.strokeStyle = p.source === 'manual' ? '#ffffff' : '#0f172a';
+        ctx.stroke();
+        if (inside && radius >= 9) {
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = '#0f172a';
+          ctx.strokeText(String(num), px, py + 0.5);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText(String(num), px, py + 0.5);
+        }
+        ctx.restore();
+      });
+      updateSummary();
+    }
+
+    function updateSummary() {
+      const inside = pinsInRoi();
+      const visibleCount = inside.length;
+      const outside = pins.length - visibleCount;
+      document.getElementById('totalCount').textContent = visibleCount * depthMultiplier;
+      document.getElementById('totalDetail').textContent =
+        `(見え: ${visibleCount} × 奥行き: ${depthMultiplier})` + (outside > 0 ? ` 枠外${outside}個は除外` : '');
+      const counts = { red: 0, blue: 0, yellow: 0 };
+      inside.forEach(p => { if (counts[p.label] !== undefined) counts[p.label]++; });
+      COLOR_KEYS.forEach(k => {
+        document.getElementById('cnt-' + k).textContent = counts[k];
+        // 1つも無い色は隠す（手で選べるよう、選択中の色は残す）
+        document.getElementById('pill-' + k).style.display = (counts[k] > 0 || k === selectedColor || k === 'red') ? '' : 'none';
+      });
+    }
+
+    // =========================================================================
+    // 6. CSV出力（UTF-8 BOM付き）
+    // =========================================================================
+    function exportCsv() {
+      const memo = (document.getElementById('itemMemo').value || '').replace(/[,\r\n]/g, ' ');
+      const now = new Date().toLocaleString('ja-JP');
+      const inside = pinsInRoi();
+      const visible = inside.length;
+      const total = visible * depthMultiplier;
+      const lines = [
+        ['日時', 'メモ', '合計(奥行き込)', '見え数量', '奥行き', colorConfig.red.name, colorConfig.blue.name, colorConfig.yellow.name].join(','),
+        [now, memo, total, visible, depthMultiplier,
+          inside.filter(p => p.label === 'red').length,
+          inside.filter(p => p.label === 'blue').length,
+          inside.filter(p => p.label === 'yellow').length].join(','),
+        '',
+        ['pin_id', 'x_norm', 'y_norm', 'label', 'source', 'in_roi'].join(',')
+      ];
+      pins.forEach(p => lines.push([p.id, p.x.toFixed(4), p.y.toFixed(4), p.label, p.source, isInRoi(p) ? 1 : 0].join(',')));
+      const csv = '\uFEFF' + lines.join('\r\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `ai_count_${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('CSVをダウンロードしました');
+    }
+
+    updatePillColors();
+  </script>
+</body>
+</html>
