@@ -1579,31 +1579,51 @@
 
     // AIで数える：写真をWorker経由でGeminiに送り、物の位置（点）を印にする。手で付けた印は残す
     const AI_URL = 'https://ai-count-worker.nengajo-sim.workers.dev';
+    // AIは写真の大きさがわずかに違うだけで数が±3ほど揺れるため、大きさを変えた写真で4回数え、中央値の回の結果を使う
+    const AI_SIZES = [[1024, 0.85], [960, 0.8], [896, 0.9], [768, 0.85]];
+    function aiImageVariant(maxSide, quality) {
+      const sc = Math.min(1, maxSide / Math.max(sourceImage.width, sourceImage.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(sourceImage.width * sc); c.height = Math.round(sourceImage.height * sc);
+      c.getContext('2d').drawImage(sourceImage, 0, 0, c.width, c.height);
+      return c.toDataURL('image/jpeg', quality).split(',')[1];
+    }
+    async function aiRequest(token, image) {
+      const r = await fetch(AI_URL, { method: 'POST', headers: { 'content-type': 'application/json', 'x-access-token': token },
+        body: JSON.stringify({ image, mime: 'image/jpeg', target: document.getElementById('aiTarget').value.trim(), quality: 'fast' }) });
+      const j = await r.json().catch(() => ({}));
+      if (r.status === 401) { localStorage.removeItem('aiCountToken'); throw new Error('合言葉が違います。もう一度押して入力してください'); }
+      if (!r.ok) throw Object.assign(new Error(j.error || ('エラー ' + r.status)), { status: r.status });
+      return j.points || [];
+    }
     async function runAiCount() {
       if (!sourceImage) { showToast('先に写真を読み込んでください'); return; }
       let token = localStorage.getItem('aiCountToken');
       if (!token) { token = (prompt('AIで数える合言葉を入力してください（最初の1回だけ）') || '').trim(); if (!token) return; }
-      const btn = document.getElementById('aiBtn'), hint = document.getElementById('aiHint');
-      btn.disabled = true; const old = btn.textContent; btn.textContent = '⏳ 数えています…';
+      const btn = document.getElementById('aiBtn');
+      btn.disabled = true; const old = btn.textContent; btn.textContent = '⏳ 数え中…';
+      const img0 = sourceImage;
       try {
-        const image = sourceImage.toDataURL('image/jpeg', 0.85).split(',')[1];
-        const r = await fetch(AI_URL, { method: 'POST', headers: { 'content-type': 'application/json', 'x-access-token': token },
-          body: JSON.stringify({ image, mime: 'image/jpeg', target: document.getElementById('aiTarget').value.trim() }) });
-        const j = await r.json().catch(() => ({}));
-        if (r.status === 401) { localStorage.removeItem('aiCountToken'); throw new Error('合言葉が違います。もう一度押して入力してください'); }
-        if (!r.ok) throw new Error(j.error || ('エラー ' + r.status));
+        const results = await Promise.allSettled(AI_SIZES.map(([m, q]) => aiRequest(token, aiImageVariant(m, q))));
+        if (sourceImage !== img0) return;
+        const ok = results.filter(r => r.status === 'fulfilled').map(r => r.value);
+        if (!ok.length) throw results.find(r => r.status === 'rejected').reason;
         localStorage.setItem('aiCountToken', token);
+        // 数の中央値（偶数なら小さいほう）の回の点を使う
+        const sorted = ok.slice().sort((x, y) => x.length - y.length);
+        const pick = sorted[Math.floor((sorted.length - 1) / 2)];
         pushHistory();
         const manualPins = pins.filter(p => p.source === 'manual');
-        const found = (j.points || []).map(q => ({ id: 'p_' + String(nextPinId++).padStart(3, '0'), x: q.x, y: q.y, label: COLOR_KEYS[0], source: 'ai' }));
+        const found = pick.map(q => ({ id: 'p_' + String(nextPinId++).padStart(3, '0'), x: q.x, y: q.y, label: COLOR_KEYS[0], source: 'ai' }));
         pins = manualPins.concat(found);
         render();
+        const counts = sorted.map(x => x.length), lo = counts[0], hi = counts[counts.length - 1];
         const el = document.getElementById('resultLine');
-        el.textContent = `AIが${found.length}個を見つけました。` + (manualPins.length ? `（手で付けた印${manualPins.length}個はそのまま）` : '') + ' 違う所だけタップで直してください。';
+        el.textContent = `AIが${ok.length}回数えて${found.length}個（${lo === hi ? '全回同じ' : lo + '〜' + hi + '個'}）。` + (manualPins.length ? `手で付けた印${manualPins.length}個はそのまま。` : '') + (hi - lo >= 3 ? ' 回ごとの差が大きいので、印を確認してください。' : ' 違う所だけタップで直してください。');
         el.classList.add('warn');
         showToast(`AIが${found.length}個見つけました`);
       } catch (e) {
-        showToast(e.message && e.message !== 'Failed to fetch' ? e.message : '通信できませんでした。電波を確認してください');
+        showToast(e.status === 429 ? e.message : (e.message && e.message !== 'Failed to fetch' ? e.message : '通信できませんでした。電波を確認してください'));
       } finally { btn.disabled = false; btn.textContent = old; }
     }
     document.getElementById('aiBtn').addEventListener('click', runAiCount);
