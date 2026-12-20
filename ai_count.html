@@ -339,150 +339,174 @@
     .target-chip { display: inline-flex; align-items: center; gap: 6px; background: #0f172a; border: 1px solid #475569; border-radius: 999px; padding: 4px 6px 4px 10px; }
     .target-chip button { background: transparent; border: 0; color: var(--muted); font-size: 16px; min-width: 32px; min-height: 32px; cursor: pointer; }
     .zoom-badge { position: absolute; right: 8px; top: 8px; background: rgba(2,6,23,.7); color: #fff; font-size: 12px; border-radius: 999px; padding: 3px 9px; pointer-events: none; }
+
+    /* ---- 一画面レイアウト（UI見直し） ---- */
+    html, body { height: 100%; }
+    body { height: 100dvh; min-height: 0; overflow: hidden; }
+    header { padding: 5px 10px; position: static; }
+    header h1 { font-size: 14px; }
+    .badge-offline { font-size: 10px; padding: 1px 7px; }
+    main { padding: 6px; gap: 6px; min-height: 0; overflow: hidden; }
+    .topbar { display: flex; align-items: center; gap: 5px; }
+    .topbar .btn.ico { flex: 0 0 auto; width: 38px; height: 36px; padding: 0; font-size: 17px; border-radius: 9px; }
+    .total-top { margin-left: auto; align-items: baseline; flex-wrap: nowrap; white-space: nowrap; }
+    .total-top .total-num { font-size: 28px; }
+    .total-top .total-sub { font-size: 10px; max-width: 92px; white-space: normal; line-height: 1.1; }
+    .canvas-card { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--panel); border: 1px solid #334155; border-radius: 12px; padding: 5px; gap: 3px; }
+    .canvas-wrap { flex: 1; min-height: 0; }
+    .canvas-wrap canvas { max-height: 100%; max-width: 100%; width: auto; height: auto; }
+    .canvas-card .result-line { margin: 0; font-size: 12px; line-height: 1.3; max-height: 2.7em; overflow: hidden; }
+    .canvas-card .hint { margin: 0; font-size: 11px; line-height: 1.25; max-height: 2.5em; overflow: hidden; }
+    .canvas-card .target-row { margin-top: 2px; }
+    .ctl { display: flex; flex-direction: column; gap: 5px; }
+    .tb-row { margin: 0; gap: 5px; flex-wrap: nowrap; align-items: center; }
+    .tb-row .btn.tb { flex: 1 1 0; min-width: 0; min-height: 36px; padding: 4px 2px; font-size: 12px; white-space: nowrap; border-radius: 9px; }
+    .tb-row .ai-in { flex: 1 1 auto; min-width: 0; height: 36px; padding: 4px 8px; font-size: 12px; }
+    .tb-row .btn.ai-btn { flex: 0 0 38%; font-size: 13px; }
+    .sum-row { justify-content: space-between; }
+    .sum-row .color-pills { flex-wrap: nowrap; gap: 4px; }
+    .sum-row .color-pill { padding: 3px 6px; font-size: 11px; border-width: 1.5px; white-space: nowrap; gap: 3px; }
+    .sum-row .color-pill .dot { width: 9px; height: 9px; flex: 0 0 auto; }
+    .sum-row .color-pills { flex: 1 1 auto; min-width: 0; }
+    .depth-mini { width: auto; flex-wrap: nowrap; gap: 3px; align-items: center; }
+    .depth-mini .depth-btn { flex: 0 0 auto; min-width: 26px; width: 26px; padding: 5px 0; font-size: 12px; border-radius: 6px; }
+    .depth-mini .total-sub { font-size: 10px; margin-right: 2px; white-space: nowrap; }
+    .depth-custom { width: 30px; height: 28px; padding: 0; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #fff; text-align: center; font-size: 12px; font-weight: 700; }
+    #moreOverlay { position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 70; }
+    #moreSheet { position: fixed; left: 0; right: 0; bottom: 0; max-height: 85dvh; overflow: auto; background: var(--panel); border-top: 1px solid #475569; border-radius: 14px 14px 0 0; padding: 12px; z-index: 71; }
+    #moreOverlay[hidden], #moreSheet[hidden] { display: none; }
+    .sheet-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    @media (max-width: 380px) { .depth-mini .total-sub { display: none; } }
   </style>
 </head>
 <body>
   <header>
-    <h1>📷 写真で数える 試作版</h1>
-    <span class="badge-offline">完全オフライン</span>
+    <h1>📷 写真で数える</h1>
+    <span class="badge-offline" id="netBadge">ローカル＋AI</span>
   </header>
 
   <main>
-    <!-- 1. 写真入力 -->
-    <div class="card">
-      <div class="file-row">
-        <button class="btn btn-primary btn-big" id="camBtn" type="button">📸 カメラで撮る</button>
-        <button class="btn btn-big" id="pickBtn" type="button">🖼️ 写真を選ぶ</button>
-        <button class="btn btn-big" id="pasteBtn" type="button">📋 貼り付け</button>
+    <!-- 上段：写真を入れる・CSV・その他、合計 -->
+    <div class="topbar">
+      <button class="btn ico btn-primary" id="camBtn" type="button" title="カメラで撮る">📸</button>
+      <button class="btn ico" id="pickBtn" type="button" title="写真を選ぶ">🖼️</button>
+      <button class="btn ico" id="pasteBtn" type="button" title="貼り付け">📋</button>
+      <button class="btn ico btn-success" type="button" onclick="exportCsv()" title="CSVダウンロード">📥</button>
+      <button class="btn ico" type="button" id="moreBtn" title="その他">⋯</button>
+      <div class="total-box total-top">
+        <span class="total-num" id="totalCount">0</span>
+        <span style="font-size:13px;font-weight:700;">個</span>
+        <span class="total-sub" id="totalDetail">(見え: 0 × 奥行き: 1)</span>
       </div>
       <input type="file" id="cameraInput" accept="image/*" capture="environment">
       <input type="file" id="fileInput" accept="image/*">
-      <div class="hint">撮るだけで自動で数えます（スクショは Ctrl+V で貼り付け・ドラッグでもOK）。同じ商品だけを並べ、床や台の上で真上から撮ると正確です。</div>
     </div>
 
-    <!-- 2. キャンバス表示 -->
-    <div class="card" style="padding:8px;">
+    <!-- 写真（残りの高さいっぱい） -->
+    <div class="canvas-card">
       <div class="canvas-wrap" id="canvasWrap">
         <div class="placeholder-text" id="placeholderText">
-          上のボタンから写真を撮影・選択してください。<br>
-          （通信ゼロ・端末内だけで処理します）
+          上のボタンで写真を撮る・選ぶ・貼り付け<br>
+          同じ商品だけを並べ、真上から撮ると正確です
         </div>
         <canvas id="mainCanvas"></canvas>
         <div class="zoom-badge" id="zoomBadge" hidden>×1.0</div>
       </div>
       <div class="result-line" id="resultLine">写真を入れると、自動で印が付きます。違う所だけタップで直してください。</div>
-      <div class="tool-row">
-        <button class="btn" type="button" id="targetBtn" onclick="toggleTarget()">👆 数える物を指定</button>
-        <button class="btn" type="button" id="roiBtn" onclick="toggleRoi()">⬜ 範囲を囲み直す</button>
-      </div>
-      <div class="file-row" style="margin-top:8px;">
-        <input type="text" id="aiTarget" placeholder="数える物の名前（任意・例：鉛筆）" style="flex:1;min-width:0;padding:10px;border-radius:10px;border:1px solid #334155;background:#0f172a;color:#e2e8f0;font-size:14px;">
-        <button class="btn btn-primary" type="button" id="aiBtn" style="white-space:nowrap;">🤖 AIで数える</button>
-      </div>
-      <div class="hint" id="aiHint">立てた束・フック・重なりなど、自動で合わないときに使います（写真をAI（Gemini 無料枠）に送ります。電波が必要）。</div>
+      <div class="hint" id="modeHint">何もない所をタップで印を追加、印をタップで削除。2本指で拡大・縮小。</div>
       <div class="target-row" id="targetRow" hidden></div>
-      <div class="tool-row">
-        <button class="btn" type="button" onclick="undoPins()">↩ 戻す</button>
-        <button class="btn" type="button" onclick="resetView()">🔍 全体表示</button>
-        <button class="btn" type="button" onclick="runLocalDetect()">🔄 数え直す</button>
-      </div>
-      <div class="hint" id="modeHint">何もない所をタップで印を追加、印をタップで削除します。2本指で拡大・縮小できます。</div>
     </div>
 
-    <!-- 3. 集計 -->
-    <div class="card">
-      <div class="summary-bar">
-        <div class="total-box">
-          <span class="total-num" id="totalCount">0</span>
-          <span style="font-size:15px;font-weight:700;">個</span>
-          <span class="total-sub" id="totalDetail">(見え: 0 × 奥行き: 1)</span>
-        </div>
+    <!-- 操作 -->
+    <div class="ctl">
+      <div class="tool-row tb-row">
+        <button class="btn tb" type="button" id="targetBtn" onclick="toggleTarget()">👆指定</button>
+        <button class="btn tb" type="button" id="roiBtn" onclick="toggleRoi()">⬜範囲</button>
+        <button class="btn tb" type="button" onclick="undoPins()">↩戻す</button>
+        <button class="btn tb" type="button" onclick="resetView()">🔍全体</button>
+        <button class="btn tb" type="button" onclick="runLocalDetect()">🔄数え直す</button>
+      </div>
+      <div class="tool-row tb-row">
+        <input type="text" id="aiTarget" class="text-input ai-in" placeholder="AIに伝える物の名前（任意）">
+        <button class="btn tb btn-primary ai-btn" type="button" id="aiBtn">🤖 AIで数える</button>
+      </div>
+      <div class="tool-row tb-row sum-row">
         <div class="color-pills">
           <button class="color-pill active" id="pill-red" onclick="selectColor('red')">
             <span class="dot" id="dot-red" style="background:var(--c1);"></span>
-            <span id="name-red">色A</span>: <span id="cnt-red">0</span>
+            <span id="name-red">色A</span>:<span id="cnt-red">0</span>
           </button>
           <button class="color-pill" id="pill-blue" onclick="selectColor('blue')">
             <span class="dot" id="dot-blue" style="background:var(--c2);"></span>
-            <span id="name-blue">色B</span>: <span id="cnt-blue">0</span>
+            <span id="name-blue">色B</span>:<span id="cnt-blue">0</span>
           </button>
           <button class="color-pill" id="pill-yellow" onclick="selectColor('yellow')">
             <span class="dot" id="dot-yellow" style="background:var(--c3);"></span>
-            <span id="name-yellow">色C</span>: <span id="cnt-yellow">0</span>
+            <span id="name-yellow">色C</span>:<span id="cnt-yellow">0</span>
           </button>
         </div>
-      </div>
-
-      <div style="margin-top:10px;">
-        <div class="section-title">
-          <span>奥行き（列数・段数）の掛け算</span>
-          <span id="depthLabel">現在: ×1</span>
-        </div>
-        <div class="depth-group">
-          <button class="depth-btn active" data-depth="1" onclick="setDepth(1)">×1</button>
-          <button class="depth-btn" data-depth="2" onclick="setDepth(2)">×2</button>
-          <button class="depth-btn" data-depth="3" onclick="setDepth(3)">×3</button>
-          <button class="depth-btn" data-depth="4" onclick="setDepth(4)">×4</button>
-          <button class="depth-btn" data-depth="5" onclick="setDepth(5)">×5</button>
-          <button class="depth-btn" data-depth="6" onclick="setDepth(6)">×6</button>
-          <input type="number" id="customDepth" min="1" max="99" placeholder="任意"
-                 style="width:58px;border-radius:8px;border:1px solid #475569;background:#0f172a;color:#fff;text-align:center;font-weight:700;"
+        <div class="depth-group depth-mini">
+          <span class="total-sub" id="depthLabel">奥行き ×1</span>
+          <button class="depth-btn active" data-depth="1" onclick="setDepth(1)">1</button>
+          <button class="depth-btn" data-depth="2" onclick="setDepth(2)">2</button>
+          <button class="depth-btn" data-depth="3" onclick="setDepth(3)">3</button>
+          <button class="depth-btn" data-depth="4" onclick="setDepth(4)">4</button>
+          <button class="depth-btn" data-depth="5" onclick="setDepth(5)">5</button>
+          <button class="depth-btn" data-depth="6" onclick="setDepth(6)">6</button>
+          <input type="number" id="customDepth" min="1" max="99" placeholder="他" class="depth-custom"
                  onchange="setDepth(parseInt(this.value,10) || 1)">
         </div>
       </div>
-    </div>
-
-    <!-- 4. 記録 -->
-    <div class="card">
-      <div class="section-title"><span>記録・CSV出力</span></div>
-      <div class="row" style="margin-bottom:8px;">
-        <input type="text" id="itemMemo" class="text-input" placeholder="商品名・JANコード・棚番など（任意）">
-      </div>
-      <div class="row">
-        <button class="btn btn-success" onclick="exportCsv()">📥 CSVダウンロード</button>
-        <button class="btn btn-danger" onclick="clearAllPins()">すべて消去</button>
-      </div>
-    </div>
-
-    <!-- 5. 詳細設定（ふだんは閉じておく） -->
-    <div class="card">
-      <details class="adv" id="adv">
-        <summary>うまく数えられないとき（詳細設定）</summary>
-        <div class="row" style="margin:8px 0;">
-          <label class="total-sub" for="algoSel" style="min-width:82px;">数え方</label>
-          <select id="algoSel" class="sel" onchange="setAlgo(this.value)">
-            <option value="auto" selected>自動（おすすめ）</option>
-            <option value="luma">明るさの差で数える</option>
-            <option value="color">登録した色だけ数える</option>
-          </select>
-        </div>
-        <div class="slider-row">
-          <label>感度</label>
-          <input type="range" id="sensitivitySlider" min="10" max="95" value="55">
-          <span class="slider-val" id="sensitivityVal">55</span>
-        </div>
-        <div class="slider-row">
-          <label>最小サイズ</label>
-          <input type="range" id="minSizeSlider" min="4" max="50" value="12">
-          <span class="slider-val" id="minSizeVal">12</span>
-        </div>
-        <div class="row" style="margin-top:6px;">
-          <label class="total-sub" style="display:flex;gap:6px;align-items:center;">
-            <input type="checkbox" id="splitChk" checked> くっついた物を自動で分ける
-          </label>
-        </div>
-        <div class="tool-row">
-          <button class="btn btn-sm" type="button" id="pickBtnColor" onclick="togglePick()">💧 色を登録</button>
-          <button class="btn btn-sm" type="button" onclick="resetRoi()">枠リセット</button>
-          <button class="btn btn-sm btn-danger" type="button" onclick="clearAutoPins()">自動分クリア</button>
-        </div>
-        <div class="hint">
-          感度・最小サイズを動かすと自動で数え直します。手でタップした印（白枠）は消えません。<br>
-          範囲枠の外の印は薄く表示され、数量には入りません。
-        </div>
-      </details>
+      <span id="aiHint" hidden></span>
     </div>
   </main>
+
+  <!-- その他（記録・消去・詳細設定） -->
+  <div id="moreOverlay" hidden></div>
+  <div id="moreSheet" hidden role="dialog" aria-label="その他">
+    <div class="sheet-head"><b>その他</b><button class="btn btn-sm" type="button" id="moreClose" style="flex:0 0 auto;">閉じる</button></div>
+    <input type="text" id="itemMemo" class="text-input" placeholder="商品名・JANコード・棚番など（CSVに入る・任意）">
+    <div class="row" style="margin:8px 0;">
+      <button class="btn btn-success" onclick="exportCsv()">📥 CSVダウンロード</button>
+      <button class="btn btn-danger" onclick="clearAllPins()">すべて消去</button>
+    </div>
+    <details class="adv" id="adv">
+      <summary>うまく数えられないとき（詳細設定）</summary>
+      <div class="row" style="margin:8px 0;">
+        <label class="total-sub" for="algoSel" style="min-width:82px;">数え方</label>
+        <select id="algoSel" class="sel" onchange="setAlgo(this.value)">
+          <option value="auto" selected>自動（おすすめ）</option>
+          <option value="luma">明るさの差で数える</option>
+          <option value="color">登録した色だけ数える</option>
+        </select>
+      </div>
+      <div class="slider-row">
+        <label>感度</label>
+        <input type="range" id="sensitivitySlider" min="10" max="95" value="55">
+        <span class="slider-val" id="sensitivityVal">55</span>
+      </div>
+      <div class="slider-row">
+        <label>最小サイズ</label>
+        <input type="range" id="minSizeSlider" min="4" max="50" value="12">
+        <span class="slider-val" id="minSizeVal">12</span>
+      </div>
+      <div class="row" style="margin-top:6px;">
+        <label class="total-sub" style="display:flex;gap:6px;align-items:center;">
+          <input type="checkbox" id="splitChk" checked> くっついた物を自動で分ける
+        </label>
+      </div>
+      <div class="tool-row">
+        <button class="btn btn-sm" type="button" id="pickBtnColor" onclick="togglePick()">💧 色を登録</button>
+        <button class="btn btn-sm" type="button" onclick="resetRoi()">枠リセット</button>
+        <button class="btn btn-sm btn-danger" type="button" onclick="clearAutoPins()">自動分クリア</button>
+      </div>
+      <div class="hint">
+        感度・最小サイズを動かすと自動で数え直します。手でタップした印（白枠）は消えません。範囲枠の外の印は薄く表示され、数量には入りません。<br>
+        🤖 AIは写真をAI（Gemini 無料枠）に送ります（電波が必要）。立てた束・フック・重なりなど、自動で合わないときに使います。<br>
+        スクリーンショットは Ctrl+V・ドラッグでも貼り付けできます。
+      </div>
+    </details>
+  </div>
 
   <!-- 画面内カメラ -->
   <div id="cam" hidden role="dialog" aria-label="カメラ">
@@ -718,7 +742,7 @@
     function setDepth(n) {
       const val = Math.max(1, Math.min(99, n || 1));
       depthMultiplier = val;
-      document.getElementById('depthLabel').textContent = '現在: ×' + val;
+      document.getElementById('depthLabel').textContent = '奥行き ×' + val;
       document.querySelectorAll('.depth-btn').forEach(btn => {
         btn.classList.toggle('active', parseInt(btn.dataset.depth, 10) === val);
       });
@@ -1542,6 +1566,16 @@
       updateResultLine(detected.length, manualPins.length);
       if (!quiet) showToast(`${detected.length}個を自動で見つけました`);
     }
+
+
+    // その他シートの開閉
+    (function () {
+      const sheet = document.getElementById('moreSheet'), ov = document.getElementById('moreOverlay');
+      const set = (v) => { sheet.hidden = !v; ov.hidden = !v; };
+      document.getElementById('moreBtn').addEventListener('click', () => set(true));
+      document.getElementById('moreClose').addEventListener('click', () => set(false));
+      ov.addEventListener('click', () => set(false));
+    })();
 
     // AIで数える：写真をWorker経由でGeminiに送り、物の位置（点）を印にする。手で付けた印は残す
     const AI_URL = 'https://ai-count-worker.nengajo-sim.workers.dev';

@@ -152,7 +152,7 @@ async function tapImage(page, imgW, imgH, X, Y) {
     await tapImage(page, 800, 600, 700, 250);
     const manual = await page.evaluate(() => pins.filter((p) => p.source === 'manual').length);
     check(manual === 1 && (await page.evaluate(() => pins.length)) === before + 1, '何もない所をタップ → 手の印が1つ増える');
-    await page.click('text=数え直す');
+    await page.click('button[onclick="runLocalDetect()"]');
     await page.waitForTimeout(600);
     check((await page.evaluate(() => pins.filter((p) => p.source === 'manual').length)) === 1, '数え直しても手の印は残る');
     const pin = await page.evaluate(() => pins[0]);
@@ -182,7 +182,7 @@ async function tapImage(page, imgW, imgH, X, Y) {
     const last = await page.evaluate(() => pins[pins.length - 1]);
     check((await page.evaluate(() => pins.length)) === n0 + 1 && Math.abs(last.x - 0.5) < 0.01 && Math.abs(last.y - 0.42) < 0.01,
       '拡大したままタップ → 狙った位置に印');
-    await page.click('text=全体表示');
+    await page.click('button[onclick="resetView()"]');
     check((await page.evaluate(() => view.s)) === 1, '全体表示で元に戻る');
     const cdp = await page.context().newCDPSession(page);
     b = await page.locator('#mainCanvas').boundingBox();
