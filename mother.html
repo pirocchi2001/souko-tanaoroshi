@@ -148,8 +148,6 @@
   .msg{font-size:13px;white-space:pre-line;min-height:1.4em;margin-top:8px}
   .msg.err{color:var(--red)}
   .badge.legacy{background:#5f6b78}
-  #idleBar{display:none;position:fixed;left:50%;top:12px;transform:translateX(-50%);background:#fff3e0;color:#8a4b00;border:1px solid #f0c58a;border-radius:10px;padding:10px 16px;font-size:14px;font-weight:700;z-index:20;box-shadow:0 4px 16px #0002}
-  #idleBar.on{display:block}
   #loginInfo{font-size:13px;color:#8a4b00;background:#fff3e0;border-radius:8px;padding:8px 10px;margin:0 0 12px;display:none}
   #toast{position:fixed;left:50%;bottom:30px;transform:translateX(-50%);background:var(--ink);color:white;padding:12px 20px;border-radius:8px;font-size:15px;opacity:0;transition:opacity .3s;pointer-events:none;max-width:90%}
   #toast.show{opacity:.96}
@@ -329,7 +327,6 @@
       <li>入れ間違えると「ログインできませんでした」と出ます。もう一度、正しく入れ直してください（大文字・小文字、数字に注意）。</li>
       <li>仕事が終わったら、右上の<span class="btnname">ログアウト</span>を押します。</li>
     </ol>
-    <div class="tip">30分間なにも操作しないと、<b>自動でログアウト</b>します（残り1分で上に予告が出ます。マウスを動かせばそのまま続けられます）。ログアウトしても届いたデータは消えません。もう一度ログインすれば見られます。</div>
 
     <h4>5. 印刷のコツ（大事です）</h4>
     <p>バーコードを正しく読み取るために、<b>紙の大きさを変えずに印刷</b>します。</p>
@@ -446,7 +443,6 @@
   <div class="btns"><button id="edCancel">閉じる</button><button class="primary" id="edSave">保存する</button></div>
 </dialog>
 <div id="toast"></div>
-<div id="idleBar"></div>
 <script type="module">
 import { buildSheetPdf } from './pdf-layout.js';
 import { normalizeJan } from './jan.js';
@@ -582,7 +578,7 @@ function createDemoStore() {
   };
   // 30秒ごとに新しい受信を模擬
   setInterval(() => { data.unshift(mk('3050', '11', '21', '箱' + String.fromCharCode(65 + (seq % 26)), 5 + (seq % 20), seq % 3 === 0 ? 1 : 0, 0)); emit(); toast('新しいデータを受信しました'); }, 30000);
-  // ログイン状態も模擬（自動ログアウトの確認用。デモのログイン画面は何を入れても通る）
+  // ログイン状態も模擬（デモのログイン画面は何を入れても通る）
   let authCb = null;
   return {
     onAuth: (cb) => { authCb = cb; cb('デモモード'); },
@@ -1149,45 +1145,6 @@ $('mstSend').onclick = async () => {
   }
 };
 
-// ===================== 自動ログアウト（PCで開きっぱなし対策） =====================
-// 30分操作がなければログアウトしてログイン画面に戻す（残り1分で予告）。
-// 最後の操作時刻はこのPCのブラウザに覚えておき、タブを閉じて開き直した時も30分を過ぎていればログアウトする。
-// デモ：mother.html?demo&idle=秒 で時間を短くして確かめられる
-const IDLE_PARAM = DEMO ? parseFloat(new URLSearchParams(location.search).get('idle')) : NaN;
-const IDLE_MS = Number.isFinite(IDLE_PARAM) && IDLE_PARAM > 0 ? IDLE_PARAM * 1000 : 30 * 60000;
-const IDLE_WARN_MS = Math.min(60000, IDLE_MS / 3);
-const IDLE_KEY = 'tanaoroshi-mother-last-active';
-let loggedIn = false, lastActive = Date.now();
-function markActive() {
-  lastActive = Date.now();
-  if ($('idleBar').classList.contains('on')) $('idleBar').classList.remove('on');
-  try { localStorage.setItem(IDLE_KEY, String(lastActive)); } catch (e) {}
-}
-let markT = 0;
-for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'scroll']) {
-  document.addEventListener(ev, () => { const t = Date.now(); if (t - markT > 2000) { markT = t; markActive(); } }, { capture: true, passive: true });
-}
-const fmtLeft = (ms) => (ms >= 60000 ? `${Math.ceil(ms / 60000)}分` : `${Math.max(1, Math.ceil(ms / 1000))}秒`);
-const idleLabel = () => (IDLE_MS >= 60000 ? `${Math.round(IDLE_MS / 60000)}分` : `${Math.round(IDLE_MS / 1000)}秒`);
-async function idleLogout() {
-  if (!loggedIn) return;
-  $('idleBar').classList.remove('on');
-  for (const d of document.querySelectorAll('dialog[open]')) d.close();
-  $('loginInfo').textContent = `${idleLabel()}操作がなかったため、自動でログアウトしました。もう一度ログインしてください。`;
-  $('loginInfo').style.display = 'block';
-  try { await store.logout(); } catch (e) { console.warn('ログアウト失敗', e); }
-}
-function idleCheck() {
-  if (!loggedIn) return;
-  // 別のタブで操作していれば、その時刻も使う
-  try { const v = +localStorage.getItem(IDLE_KEY); if (v > lastActive && v <= Date.now()) lastActive = v; } catch (e) {}
-  const left = IDLE_MS - (Date.now() - lastActive);
-  if (left <= 0) { idleLogout(); return; }
-  if (left <= IDLE_WARN_MS) { $('idleBar').textContent = `操作がないため、あと${fmtLeft(left)}で自動ログアウトします（マウスを動かすと続けられます）`; $('idleBar').classList.add('on'); }
-}
-setInterval(idleCheck, Math.min(15000, Math.max(500, IDLE_MS / 20)));
-document.addEventListener('visibilitychange', () => { if (!document.hidden) idleCheck(); });
-
 function setConn(ok, msg) {
   const c = $('conn');
   c.className = 'conn ' + (ok ? 'on' : 'off');
@@ -1234,7 +1191,7 @@ $('day').addEventListener('change', () => { selId = null; $('pdfFrame').removeAt
 
 $('login').onsubmit = async (e) => {
   e.preventDefault(); $('loginErr').textContent = '';
-  try { await store.login($('pass').value); $('pass').value = ''; $('loginInfo').style.display = 'none'; markActive(); }
+  try { await store.login($('pass').value); $('pass').value = ''; $('loginInfo').style.display = 'none'; }
   catch (err) { $('loginErr').textContent = 'ログインできませんでした（' + (err.code || err.message) + '）'; }
 };
 $('logoutBtn').onclick = () => store.logout();
@@ -1249,12 +1206,6 @@ $('logoutBtn').onclick = () => store.logout();
     $('who').textContent = who || '';
     $('masterBtn').style.display = who ? '' : 'none';
     if (who) {
-      // 前回の操作から30分以上たって開き直した場合（ログイン状態が残っていても）はログアウト
-      let prev = 0;
-      try { prev = +localStorage.getItem(IDLE_KEY) || 0; } catch (e) {}
-      loggedIn = true;
-      if (!DEMO && prev && Date.now() - prev >= IDLE_MS) { lastActive = prev; idleLogout(); return; }
-      markActive();
       watchDay();
       watchDevices();
       (async () => {
@@ -1265,8 +1216,6 @@ $('logoutBtn').onclick = () => store.logout();
         } catch (e) { console.warn('期限切れデータの削除に失敗', e); }
       })();
     } else {
-      loggedIn = false;
-      $('idleBar').classList.remove('on');
       if (unsub) { unsub(); unsub = null; }
       if (unsubDev) { unsubDev(); unsubDev = null; }
       // 画面に在庫の中身を残さない

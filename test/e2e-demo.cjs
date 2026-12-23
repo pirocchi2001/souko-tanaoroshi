@@ -2,7 +2,7 @@
 // ・https の偽オリジン https://pirocchi2001.github.io/souko-tanaoroshi/ をこのフォルダのファイルで応答
 // ・v1.8.0（案A：暗号化・合言葉・QR初期設定を廃止）の確認
 //   母艦：合言葉・QR初期設定の画面が無い、旧形式（暗号化）データの表示と削除、期限切れリストの配信（平文）、
-//         端末の状況、30分無操作で自動ログアウト（テストでは ?idle=秒 で短縮）、PC幅でのレイアウト
+//         端末の状況、PC幅でのレイアウト
 //   端末：合言葉・QRの画面が無い、リストの自動受信、期限切れの全画面警告（確認するまで閉じない・振動）、
 //         「直前の商品をもう一度数える」、要確認 → 再送、送る形が firestore.rules と一致、
 //         送信済みは1日で削除、全消去（確認2回・完了表示）、時計ずれの表示
@@ -242,19 +242,12 @@ const idb = (page, fn) => page.evaluate(fn);
   check(/約7日進んでいます/.test(await t2.locator('#obWarn').innerText()), '端末：送信状況に「端末の日時設定を確認してください（約7日進んでいます）」');
   await t2.close();
 
-  // ---------- 3. 母艦：30分無操作で自動ログアウト（?idle=6 で6秒に短縮） ----------
-  const mi = await ctx.newPage(); watch(mi, '母艦(自動ログアウト)');
-  await mi.goto(BASE + 'mother.html?demo&idle=6');
+  // ---------- 3. 母艦：ログアウトとログインし直し（自動ログアウトは v1.10.2 で廃止） ----------
+  const mi = await ctx.newPage(); watch(mi, '母艦(ログアウト)');
+  await mi.goto(BASE + 'mother.html?demo');
   await mi.waitForSelector('#list tr[data-id]');
-  // 操作していれば続けられる
-  for (let i = 0; i < 9; i++) { await mi.mouse.move(100 + i * 10, 300); await mi.waitForTimeout(1000); }
-  check(await mi.locator('#appView').isVisible(), '母艦：操作していればログアウトしない（9秒・上限6秒）');
-  await mi.waitForSelector('#idleBar.on', { timeout: 8000 });
-  check(/自動ログアウト/.test(await mi.locator('#idleBar').innerText()), '母艦：ログアウトの前に予告を表示');
-  await mi.waitForSelector('#loginView', { state: 'visible', timeout: 8000 });
-  check(await mi.locator('#appView').isHidden() && /操作がなかったため、自動でログアウトしました/.test(await mi.locator('#loginInfo').innerText()), '母艦：一定時間操作がないと自動でログアウトしてログイン画面に戻る');
-  check(await mi.locator('#list tr[data-id]').count() === 0, '母艦：ログアウト後は画面に棚データを残さない');
-  await mi.screenshot({ path: path.join(OUT, '06-mother-auto-logout.png') });
+  await mi.click('#logoutBtn');
+  await mi.waitForSelector('#loginView', { state: 'visible' });
   check(await mi.locator('#email').count() === 0 && await mi.locator('#login input:visible').count() === 1, '母艦：ログイン画面はパスワード欄だけ（メール欄なし）');
   await mi.fill('#pass', 'x');
   await mi.click('#login button');
