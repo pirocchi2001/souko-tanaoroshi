@@ -140,6 +140,7 @@ function withTimeout(p, ms) {
 
 // ---- 未送信分をまとめて送る ----
 let flushing = false;
+export const isFlushing = () => flushing;
 let wiped = false; // 全消去の後は、再起動するまで送信・報告をしない
 export async function flush() {
   if (wiped || flushing || !navigator.onLine) return { skipped: true };

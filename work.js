@@ -5,7 +5,7 @@
 // 再起動しても「作業中の棚」をそのまま再開できるようにする。
 
 import { get, run, getMeta, setMeta } from './db.js';
-import { makeSheet, flush, loadDeviceId } from './outbox.js';
+import { makeSheet, flush, loadDeviceId, isFlushing } from './outbox.js';
 import { isExpired, isMasterLoaded, loadMaster } from './master.js';
 
 export const QTY_MAX = 9999;
@@ -122,8 +122,32 @@ export async function completeShelf() {
   return { sheet, nextHeader };
 }
 
-// 作業の破棄（確認ダイアログを経てから呼ぶ）
+// 送信した（または送信待ち・要確認の）棚を作業中に戻して直す。sheetId は変えないので、送り直すと母艦の同じ棚が上書きされる
+// 元の記録は original に持っておき、破棄した時は送信状況の一覧へ戻す
+export async function reopenShelf(sheetId) {
+  if (current && current.items.length) throw new Error('作業中の棚があります。完了するか破棄してから修正してください');
+  if (isFlushing()) throw new Error('送信中です。少し待ってからもう一度押してください');
+  if (!isMasterLoaded()) await loadMaster();
+  const rec = await get('outbox', sheetId);
+  if (!rec) throw new Error('この棚は端末に残っていません。母艦で修正してください');
+  const { staffNo, dpt, gondola, shelf, items } = rec.sheet;
+  const next = { sheetId, header: { staffNo, dpt, gondola, shelf }, items: items.map((it) => ({ ...it })), startedAt: Date.now(), original: rec };
+  await run(['outbox', 'work'], 'readwrite', (s) => {
+    s.work.put({ id: 'current', ...next });
+    s.outbox.delete(sheetId);
+  });
+  current = next;
+  window.dispatchEvent(new CustomEvent('outbox-changed'));
+  return current;
+}
+
+// 作業の破棄（確認ダイアログを経てから呼ぶ）。修正中の棚は、直す前の状態で送信状況に戻す
 export async function discardShelf() {
-  await run('work', 'readwrite', (s) => { s.work.delete('current'); });
+  const original = current && current.original;
+  await run(['outbox', 'work'], 'readwrite', (s) => {
+    if (original) s.outbox.put(original);
+    s.work.delete('current');
+  });
   current = null;
+  if (original) { window.dispatchEvent(new CustomEvent('outbox-changed')); flush(); }
 }

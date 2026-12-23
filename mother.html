@@ -135,6 +135,11 @@
   .dst.ok{background:#e7f5e4;color:#2f7a22}.dst.warn{background:#fdf3d6;color:#8a6400}.dst.bad{background:#fde8ea;color:var(--red)}
   #devTable tr.bad td:first-child{box-shadow:4px 0 0 var(--red) inset}
   #devTable tr.warn td:first-child{box-shadow:4px 0 0 var(--yellow) inset}
+  /* 棚の修正 */
+  #dlgEdit { width: min(560px, 94vw); }
+  .edHead { display: flex; gap: 8px; } .edHead label { flex: 1; font-size: 12px; } .edHead input { width: 100%; box-sizing: border-box; }
+  .edList { max-height: 46vh; overflow: auto; margin: 8px 0; } .edList table { width: 100%; }
+  .edJan { width: 14em; } .edQty { width: 5em; }
   /* 期限切れリスト配信 */
   #dlgMaster{width:min(560px,94vw)}
   #dlgMaster label{display:block;font-size:13px;color:var(--sub);margin-top:10px}
@@ -281,6 +286,7 @@
     <div class="toolbar">
       <div class="info" id="selInfo">左の一覧から選択してください</div>
       <button class="primary" id="printBtn" disabled>このPDFを即プリント</button>
+      <button id="editBtn" disabled title="未印刷の棚の、担当・場所・JAN・数量を直す">修正</button>
       <button id="toggleBtn" disabled>印刷済にする</button>
       <button class="danger" id="delBtn" disabled>削除</button>
     </div>
@@ -361,6 +367,7 @@
 
     <h4>9. 間違えたとき</h4>
     <ul>
+      <li><b>数量やJAN、場所が違う</b>：その棚を選んで<span class="btnname">修正</span>を押し、直してから<span class="btnname">保存する</span>を押します。印刷済みの棚は、先に<span class="btnname">未印刷に戻す</span>を押します。</li>
       <li><b>印刷済にしてしまったが、本当は印刷できていない</b>：その棚を選んで<span class="btnname">未印刷に戻す</span>を押します。</li>
       <li><b>もう一度印刷したい</b>：同じ棚を選んで、もう一度<span class="btnname">このPDFを即プリント</span>を押します。</li>
       <li><b>いらないデータを消したい</b>：棚を選んで<span class="btnname">削除</span>を押し、確認で<span class="btnname">削除する</span>を押します。<b>削除すると元に戻せません。</b>よく確かめてから押してください。</li>
@@ -408,11 +415,12 @@
   <h3>端末（スマホ）で開く</h3>
   <img id="qrBig" alt="端末用QRコード">
   <div id="qrUrl"></div>
+  <div id="qrPass" style="display:none;font-size:20px;font-weight:700;margin-top:8px"></div>
   <ol>
     <li>スマホのカメラでQRコードを読み取って開く</li>
     <li><b>iPhone</b>：Safariの共有ボタン →「ホーム画面に追加」→ 追加したアイコンから起動</li>
     <li><b>Android</b>：Chromeのメニュー →「アプリをインストール」</li>
-    <li>初回だけWi-Fi圏内で、設定の「端末ログイン」に端末用のメールアドレスとパスワードを入れる（期限切れリストは自動で届きます）</li>
+    <li>初回だけWi-Fi圏内で、設定の「端末ログイン」にパスワードを入れる（期限切れリストは自動で届きます）</li>
   </ol>
   <div class="btns"><button id="qrCopy">URLをコピー</button><button class="primary" id="qrClose">閉じる</button></div>
 </dialog>
@@ -428,11 +436,21 @@
   <div class="msg" id="mstMsg"></div>
   <div class="btns"><button id="mstClose">閉じる</button><button class="primary" id="mstSend" disabled>配信する</button></div>
 </dialog>
+<dialog id="dlgEdit">
+  <h3>棚の修正</h3>
+  <div class="edHead"><label>担当<input id="edStaff" maxlength="20"></label><label>DPT<input id="edDpt" maxlength="20"></label><label>ゴンドラ<input id="edGondola" maxlength="20"></label><label>棚/箱<input id="edShelf" maxlength="20"></label></div>
+  <div class="edList"><table><thead><tr><th>JAN</th><th>数量</th><th></th><th></th></tr></thead><tbody id="edRows"></tbody></table></div>
+  <div><button type="button" id="edAdd">行を追加</button></div>
+  <p style="font-size:12px;color:#555;margin:0">保存すると受信時刻が今の時刻になります。端末で同じ棚を送り直すと、端末の内容で上書きされます。</p>
+  <div class="msg" id="edErr" style="color:var(--red)"></div>
+  <div class="btns"><button id="edCancel">閉じる</button><button class="primary" id="edSave">保存する</button></div>
+</dialog>
 <div id="toast"></div>
 <div id="idleBar"></div>
 <script type="module">
 import { buildSheetPdf } from './pdf-layout.js';
-import { packMaster, readMasterMeta, isOldMaster, MASTER_DOC, partId } from './master-sync.js';
+import { normalizeJan } from './jan.js';
+import { packMaster, unpackMaster, readMasterMeta, isOldMaster, MASTER_DOC, partId } from './master-sync.js';
 import { readBook, sheetNames, scanColumns, extractJans } from './import.js';
 
 const $ = (id) => document.getElementById(id);
@@ -477,6 +495,11 @@ async function createFirebaseStore() {
       ? { status: 'printed', printedAt: fs.serverTimestamp(), printCount: fs.increment(1) }
       : { status: 'unprinted' }),
     remove: (id) => fs.deleteDoc(fs.doc(db, 'sheets', id)),
+    // 母艦での修正。ルール（validSheet）の形に合わせて書き直すので、受信日時は修正した時刻になる
+    saveSheet: (r, patch) => fs.setDoc(fs.doc(db, 'sheets', r.id), {
+      schemaVersion: r.schemaVersion, sheetId: r.sheetId, deviceId: r.deviceId, createdAtDevice: r.createdAtDevice, ...patch,
+      status: 'unprinted', receivedAt: fs.serverTimestamp(), expireAt: fs.Timestamp.fromMillis(Date.now() + CLOUD_KEEP_DAYS * 86400000),
+    }),
     // v1.7 までの暗号化した棚データ（schemaVersion 2）を、受信日を問わずまとめて削除
     async removeLegacy() {
       let n = 0;
@@ -572,6 +595,7 @@ function createDemoStore() {
       emit();
     },
     async remove(id) { data = data.filter((x) => x.id !== id); emit(); },
+    async saveSheet(r, patch) { const d = data.find((x) => x.id === r.id); if (d) Object.assign(d, patch, { receivedAt: new Date() }); emit(); },
     async removeLegacy() { const n = data.filter((x) => x.legacySample).length; data = data.filter((x) => !x.legacySample); emit(); return n; },
     // 期限切れリスト・端末の状況は、同じブラウザの端末デモ（index.html?demo）と localStorage で受け渡す
     async getMaster(id) { return demoLoad(DEMO_MASTERS)[id] || null; },
@@ -668,6 +692,7 @@ function selected() { return rows.find((r) => r.id === selId) || null; }
 
 function updateToolbar() {
   const r = selected();
+  $('editBtn').disabled = !r || !!r?.legacy || r?.status === 'printed';
   $('printBtn').disabled = !r || !!r?.legacy; $('toggleBtn').disabled = !r || !!r?.legacy; $('delBtn').disabled = !r;
   if (!r) { $('selInfo').textContent = '左の一覧から選択してください'; return; }
   if (r.legacy) { $('selInfo').innerHTML = `<b style="color:var(--red)">${LEGACY_LABEL}です</b>（v1.7 までにテストで送られたもの）。この版では読めません。<br>不要なら「削除」を押してください（下の「${LEGACY_LABEL}を削除」でまとめて消せます）。`; return; }
@@ -724,6 +749,71 @@ $('dlgNo').onclick = () => $('dlgPrinted').close();
 $('toggleBtn').onclick = async () => {
   const r = selected(); if (!r) return;
   try { await store.setPrinted(r.id, r.status !== 'printed'); } catch (e) { toast('更新できませんでした：' + e.message); }
+};
+
+// ===================== 棚の修正 =====================
+let editing = null; // { row, expired: 配信中の期限切れJAN（読めなければ null）}
+function addEditRow(jan = '', qty = '', expired = false) {
+  const tr = document.createElement('tr');
+  tr.dataset.jan = jan; tr.dataset.exp = expired ? '1' : '';
+  tr.innerHTML = `<td><input class="edJan" inputmode="numeric" maxlength="13" autocomplete="off" value="${esc(jan)}"></td>
+    <td><input class="edQty" inputmode="numeric" maxlength="4" autocomplete="off" value="${esc(qty)}"></td>
+    <td>${expired ? '<span class="badge exp">期限切</span>' : ''}</td><td><button type="button" class="danger edDel">削除</button></td>`;
+  $('edRows').appendChild(tr);
+}
+async function loadExpiredSet() {
+  try {
+    const meta = await store.getMaster(MASTER_DOC);
+    if (!meta) return null;
+    return new Set((await unpackMaster(meta, (i) => store.getMaster(partId(i)))).jans);
+  } catch (e) { return null; }
+}
+$('editBtn').onclick = async () => {
+  const r = selected(); if (!r || r.legacy || r.status === 'printed') return;
+  editing = { row: r, expired: undefined };
+  for (const [id, k] of [['edStaff', 'staffNo'], ['edDpt', 'dpt'], ['edGondola', 'gondola'], ['edShelf', 'shelf']]) $(id).value = r[k] ?? '';
+  $('edRows').innerHTML = '';
+  r.items.forEach((it) => addEditRow(it.jan, it.qty, it.expired));
+  $('edErr').textContent = '';
+  $('dlgEdit').showModal();
+  const mine = editing;
+  mine.loading = loadExpiredSet().then((s) => { mine.expired = s; });
+};
+$('edAdd').onclick = () => { addEditRow(); $('edRows').lastElementChild.querySelector('.edJan').focus(); };
+$('edRows').addEventListener('click', (e) => { if (e.target.closest('.edDel')) e.target.closest('tr').remove(); });
+$('edCancel').onclick = () => $('dlgEdit').close();
+$('edSave').onclick = async () => {
+  const mine = editing;
+  const fail = (m) => { $('edErr').textContent = m; };
+  const head = { staffNo: $('edStaff').value.trim(), dpt: $('edDpt').value.trim(), gondola: $('edGondola').value.trim(), shelf: $('edShelf').value.trim() };
+  if (!head.staffNo) return fail('担当者番号は必須です');
+  $('edSave').disabled = true;
+  try {
+    await mine.loading;
+    const items = new Map();
+    let unknown = 0, n = 0;
+    for (const tr of $('edRows').querySelectorAll('tr')) {
+      n++;
+      const j = normalizeJan(tr.querySelector('.edJan').value);
+      if (!j.ok) return fail(`${n}行目：JANが正しくありません（${j.reason}）`);
+      const qty = Number(tr.querySelector('.edQty').value.normalize('NFKC').trim());
+      if (!Number.isInteger(qty) || qty < 1 || qty > 9999) return fail(`${n}行目：数量は1〜9999の整数で入力してください`);
+      let expired = j.jan === tr.dataset.jan && tr.dataset.exp === '1';
+      if (j.jan !== tr.dataset.jan) { if (mine.expired) expired = mine.expired.has(j.jan); else unknown++; }
+      const prev = items.get(j.jan);
+      if (prev && prev.qty + qty > 9999) return fail(`${n}行目：同じJANの合計が9999を超えます`);
+      if (prev) prev.qty += qty; else items.set(j.jan, { jan: j.jan, qty, expired });
+    }
+    const list = [...items.values()];
+    if (!list.length) return fail('商品が1つもありません。棚ごと消すときは「削除」を使ってください');
+    await store.saveSheet(mine.row, { ...head, items: list, itemCount: list.length, expiredCount: list.filter((i) => i.expired).length });
+    $('dlgEdit').close();
+    toast(unknown ? `保存しました（期限切れリストを読めず、${unknown}件は判定していません）` : '修正を保存しました');
+    // 保存後の内容でPDFを作り直す（前日以前の棚は今日の受信に移る）
+    setTimeout(() => { if (rows.some((x) => x.id === mine.row.id)) select(mine.row.id); else { selId = null; $('pdfFrame').removeAttribute('src'); render(); toast('今日の受信一覧に移りました'); } }, 800);
+  } catch (e) {
+    fail(e.code === 'permission-denied' ? '保存できません。印刷済みになったか、削除された可能性があります' : '保存できませんでした：' + (e.code || e.message));
+  } finally { $('edSave').disabled = false; }
 };
 
 $('delBtn').onclick = () => {
@@ -1131,7 +1221,17 @@ function qrDataUrl(text, cell) {
 }
 try { $('qrImg').src = qrDataUrl(terminalUrl, 3); $('qrBig').src = qrDataUrl(terminalUrl, 8); } catch (e) { $('qrBtn').style.display = 'none'; }
 $('qrUrl').textContent = terminalUrl;
-$('qrBtn').onclick = () => $('dlgQr').showModal();
+// 端末に入れるパスワードをQRの下に出す。公開ページのコードには書かず、このPCで母艦ログインに使った値を覚えておく。
+// ログインしている間だけ表示し、ログアウトで消す
+const PASS_KEY = 'tanaoroshi-mother-pass';
+let signedIn = false;
+$('qrBtn').onclick = () => {
+  let p = '';
+  try { p = signedIn ? localStorage.getItem(PASS_KEY) || '' : ''; } catch (e) {}
+  $('qrPass').textContent = p ? `パスワード：${p}` : '';
+  $('qrPass').style.display = p ? '' : 'none';
+  $('dlgQr').showModal();
+};
 // 使い方（説明書）
 const openHelp = () => { $('dlgHelp').showModal(); $('dlgHelp').querySelector('.hbody').scrollTop = 0; };
 $('helpBtn').onclick = openHelp; $('helpLink').onclick = openHelp;
@@ -1144,7 +1244,7 @@ $('day').addEventListener('change', () => { selId = null; $('pdfFrame').removeAt
 
 $('login').onsubmit = async (e) => {
   e.preventDefault(); $('loginErr').textContent = '';
-  try { await store.login($('pass').value); $('pass').value = ''; $('loginInfo').style.display = 'none'; markActive(); }
+  try { const p = $('pass').value; await store.login(p); try { localStorage.setItem(PASS_KEY, p); } catch (x) {} $('pass').value = ''; $('loginInfo').style.display = 'none'; markActive(); }
   catch (err) { $('loginErr').textContent = 'ログインできませんでした（' + (err.code || err.message) + '）'; }
 };
 $('logoutBtn').onclick = () => store.logout();
@@ -1153,6 +1253,8 @@ $('logoutBtn').onclick = () => store.logout();
   try { store = DEMO ? createDemoStore() : await createFirebaseStore(); }
   catch (e) { setConn(false, '初期化失敗 ' + e.message); return; }
   store.onAuth((who) => {
+    signedIn = !!who;
+    if (!who) { try { localStorage.removeItem(PASS_KEY); } catch (e) {} $('qrPass').textContent = ''; }
     $('loginView').style.display = who ? 'none' : 'flex';
     $('appView').style.display = who ? 'flex' : 'none';
     $('logoutBtn').style.display = who ? '' : 'none';

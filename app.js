@@ -282,7 +282,7 @@ $('xSave').onclick = async () => {
 };
 $('xDiscard').onclick = async () => {
   const n = W.getWork().items.length;
-  if (!(await confirmBox('この棚の作業を破棄しますか？', `スキャン済みの${n}品目が消えます。元に戻せません。`, '破棄する'))) return;
+  if (!(await confirmBox('この棚の作業を破棄しますか？', W.getWork().original ? '修正をやめて、直す前の内容に戻します。' : `スキャン済みの${n}品目が消えます。元に戻せません。`, '破棄する'))) return;
   await W.discardShelf(); closeModal('m-header'); renderStart();
 };
 
@@ -347,7 +347,7 @@ async function renderOutbox() {
   $('obList').innerHTML = list.map((r) => `<tr>
     <td><span class="badge ${r.state}">${label[r.state]}</span></td>
     <td>${fmtDate(r.queuedAt)}<br><span class="muted">G${esc(r.sheet.gondola || '-')} 棚${esc(r.sheet.shelf || '-')}・${r.sheet.itemCount}品目</span>${r.lastError && r.state !== 'sent' ? `<br><span style="color:var(--red);font-size:12px">${esc(r.lastError)}</span>` : ''}</td>
-    <td style="text-align:right;white-space:nowrap">${r.state === 'rejected' ? `<button data-retry="${esc(r.sheetId)}" class="primary" style="${sb};margin-bottom:4px">再送</button><br>` : ''}<button data-pdf="${esc(r.sheetId)}" style="${sb}">PDF</button></td></tr>`).join('') ||
+    <td style="text-align:right;white-space:nowrap">${r.state === 'rejected' ? `<button data-retry="${esc(r.sheetId)}" class="primary" style="${sb};margin-bottom:4px">再送</button><br>` : ''}<button data-fix="${esc(r.sheetId)}" style="${sb};margin-bottom:4px">修正</button><br><button data-pdf="${esc(r.sheetId)}" style="${sb}">PDF</button></td></tr>`).join('') ||
     '<tr><td class="muted">まだありません</td></tr>';
   $('obNet').textContent = navigator.onLine ? 'オンライン' : 'オフライン（電波が戻ったら自動で送ります）';
   const nRej = list.filter((r) => r.state === 'rejected').length;
@@ -357,6 +357,12 @@ async function renderOutbox() {
   $('obWarn').innerHTML = clock ? `<div class="warn clockErr">${esc(clock.lastError)}<br><span style="font-weight:400">端末の「設定」→「日付と時刻」で「自動設定」をオンにしてから、「未送信を今すぐ送信」を押してください。</span></div>` : '';
 }
 $('obList').addEventListener('click', async (e) => {
+  const fb = e.target.closest('[data-fix]');
+  if (fb) {
+    if (!(await confirmBox('この棚を修正しますか？', '作業画面に戻して直します。直したら「完了」で送り直します。\n母艦で先に直した内容は、送り直すと上書きされます。母艦で印刷済みの場合は受け付けられません。', '修正する'))) return;
+    try { await W.reopenShelf(fb.dataset.fix); lastJan = ''; enterWork(); } catch (err) { toast(err.message, 3500); }
+    return;
+  }
   const rb = e.target.closest('[data-retry]');
   if (rb) {
     const ok = await confirmBox('この棚を送り直しますか？', '「送信待ち」に戻して、もう一度送信します。\n母艦で印刷済みの棚は、母艦で「未印刷に戻す」を押してからでないと再び「要確認」になります。', '送信待ちに戻す');
