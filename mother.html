@@ -415,7 +415,7 @@
   <h3>端末（スマホ）で開く</h3>
   <img id="qrBig" alt="端末用QRコード">
   <div id="qrUrl"></div>
-  <div id="qrPass" style="display:none;font-size:20px;font-weight:700;margin-top:8px"></div>
+  <div id="qrPass" style="font-size:20px;font-weight:700;margin-top:8px">パスワード：yokohama4649</div>
   <ol>
     <li>スマホのカメラでQRコードを読み取って開く</li>
     <li><b>iPhone</b>：Safariの共有ボタン →「ホーム画面に追加」→ 追加したアイコンから起動</li>
@@ -1221,17 +1221,7 @@ function qrDataUrl(text, cell) {
 }
 try { $('qrImg').src = qrDataUrl(terminalUrl, 3); $('qrBig').src = qrDataUrl(terminalUrl, 8); } catch (e) { $('qrBtn').style.display = 'none'; }
 $('qrUrl').textContent = terminalUrl;
-// 端末に入れるパスワードをQRの下に出す。公開ページのコードには書かず、このPCで母艦ログインに使った値を覚えておく。
-// ログインしている間だけ表示し、ログアウトで消す
-const PASS_KEY = 'tanaoroshi-mother-pass';
-let signedIn = false;
-$('qrBtn').onclick = () => {
-  let p = '';
-  try { p = signedIn ? localStorage.getItem(PASS_KEY) || '' : ''; } catch (e) {}
-  $('qrPass').textContent = p ? `パスワード：${p}` : '';
-  $('qrPass').style.display = p ? '' : 'none';
-  $('dlgQr').showModal();
-};
+$('qrBtn').onclick = () => $('dlgQr').showModal();
 // 使い方（説明書）
 const openHelp = () => { $('dlgHelp').showModal(); $('dlgHelp').querySelector('.hbody').scrollTop = 0; };
 $('helpBtn').onclick = openHelp; $('helpLink').onclick = openHelp;
@@ -1244,7 +1234,7 @@ $('day').addEventListener('change', () => { selId = null; $('pdfFrame').removeAt
 
 $('login').onsubmit = async (e) => {
   e.preventDefault(); $('loginErr').textContent = '';
-  try { const p = $('pass').value; await store.login(p); try { localStorage.setItem(PASS_KEY, p); } catch (x) {} $('pass').value = ''; $('loginInfo').style.display = 'none'; markActive(); }
+  try { await store.login($('pass').value); $('pass').value = ''; $('loginInfo').style.display = 'none'; markActive(); }
   catch (err) { $('loginErr').textContent = 'ログインできませんでした（' + (err.code || err.message) + '）'; }
 };
 $('logoutBtn').onclick = () => store.logout();
@@ -1253,8 +1243,6 @@ $('logoutBtn').onclick = () => store.logout();
   try { store = DEMO ? createDemoStore() : await createFirebaseStore(); }
   catch (e) { setConn(false, '初期化失敗 ' + e.message); return; }
   store.onAuth((who) => {
-    signedIn = !!who;
-    if (!who) { try { localStorage.removeItem(PASS_KEY); } catch (e) {} $('qrPass').textContent = ''; }
     $('loginView').style.display = who ? 'none' : 'flex';
     $('appView').style.display = who ? 'flex' : 'none';
     $('logoutBtn').style.display = who ? '' : 'none';

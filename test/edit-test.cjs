@@ -45,13 +45,9 @@ const ok = (c, m) => { console.log((c ? '  ✓ ' : '  ✗ ') + m); if (!c) faile
   await m.click('#toggleBtn'); await m.selectOption('#fStatus', 'printed'); await row.click();
   ok(await m.locator('#editBtn').isDisabled(), '母艦：印刷済みは修正できない');
 
-  // QRの下のパスワード（ダミーの値で確認）
-  await m.click('#logoutBtn');
-  await m.fill('#pass', 'dummy-pass'); await m.press('#pass', 'Enter');
   await m.click('#qrBtn');
-  ok((await m.textContent('#qrPass')) === 'パスワード：dummy-pass', '母艦：ログイン中はQRの下にパスワードを表示');
-  await m.click('#qrClose'); await m.click('#logoutBtn');
-  ok((await m.evaluate(() => localStorage.getItem('tanaoroshi-mother-pass'))) === null, '母艦：ログアウトで覚えた値を消す');
+  ok(await m.locator('#qrPass').isVisible(), '母艦：QRの下にパスワードの行が出る');
+  await m.click('#qrClose');
 
   const t = await browser.newPage({ viewport: { width: 390, height: 800 } });
   t.on('pageerror', (e) => errors.push(e.message));
